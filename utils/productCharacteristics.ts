@@ -1,5 +1,4 @@
 import { StockItem } from '../types';
-import { getBlackFridayOffer } from './blackFridayOffers';
 
 export const TEMPORADAS_OPTIONS = [
   'Invierno',
@@ -223,10 +222,7 @@ export function formatFardoPitchWhatsApp(item: StockItem): string {
 
   const specs = `${temporada}${genero}${tallas}${peso}${calidad}${piezas}${detalles}`;
 
-  const bfOffer = getBlackFridayOffer(item);
-  const priceBlock = bfOffer
-    ? `🖤 *OFERTA BLACK FRIDAY (-${bfOffer.porcentajeDescuento}%):* ~$${bfOffer.precioOriginal.toLocaleString('es-CL')}~ ➡️ *$${bfOffer.precioOferta.toLocaleString('es-CL')}*${bfOffer.promoExtra ? ` (${bfOffer.promoExtra})` : ''}`
-    : `💰 *Valor:* $${item.precioSugerido?.toLocaleString('es-CL')}`;
+  const priceBlock = `💰 *Valor:* $${item.precioSugerido?.toLocaleString('es-CL')}`;
 
   return `📦 *FICHA TÉCNICA OFICIAL - EL MUNDO DEL FARDO* 📦
 ━━━━━━━━━━━━━━━━━━━━

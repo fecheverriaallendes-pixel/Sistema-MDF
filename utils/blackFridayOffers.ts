@@ -13,7 +13,7 @@ export interface BlackFridayOfferMatch extends BlackFridayOfferConfig {
   porcentajeDescuento: number;
 }
 
-export const BLACK_FRIDAY_ACTIVE = true;
+export const BLACK_FRIDAY_ACTIVE = false;
 export const BLACK_FRIDAY_LOGO_SRC = '/black-friday-logo.jpg';
 export const BLACK_FRIDAY_OG_IMAGE_SRC = '/og-black-friday-mdf.jpg';
 
@@ -150,6 +150,7 @@ export function getBlackFridayOffer(item: StockItem | null | undefined): BlackFr
 }
 
 export const BLACK_FRIDAY_COMMISSION_START_DATE = '2026-11-26';
+export const BLACK_FRIDAY_COMMISSION_END_DATE = '2026-11-29';
 
 export function isBlackFridayCode(codigo?: string): boolean {
   if (!BLACK_FRIDAY_ACTIVE || !codigo) return false;
@@ -157,19 +158,24 @@ export function isBlackFridayCode(codigo?: string): boolean {
 }
 
 export function isBlackFridaySaleDate(fecha?: string): boolean {
-  if (!BLACK_FRIDAY_ACTIVE) return false;
-  if (!fecha) return true;
+  if (!fecha) return false;
   const trimmed = String(fecha).trim();
   // Normalizar YYYY-MM-DD desde ISO o formato estándar
   const isoMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
   if (isoMatch) {
-    return isoMatch[1] >= BLACK_FRIDAY_COMMISSION_START_DATE;
+    return (
+      isoMatch[1] >= BLACK_FRIDAY_COMMISSION_START_DATE &&
+      isoMatch[1] <= BLACK_FRIDAY_COMMISSION_END_DATE
+    );
   }
   // Formato DD/MM/YYYY o DD-MM-YYYY
   const dmyMatch = trimmed.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
   if (dmyMatch) {
     const iso = `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
-    return iso >= BLACK_FRIDAY_COMMISSION_START_DATE;
+    return (
+      iso >= BLACK_FRIDAY_COMMISSION_START_DATE &&
+      iso <= BLACK_FRIDAY_COMMISSION_END_DATE
+    );
   }
   return false;
 }
@@ -178,7 +184,8 @@ export function shouldApplyBlackFridayPromoCommission(
   codigo?: string,
   fecha?: string
 ): boolean {
-  return isBlackFridayCode(codigo) && isBlackFridaySaleDate(fecha);
+  if (!codigo) return false;
+  return OFFERS_BY_CODE.has(codigo.trim().toUpperCase()) && isBlackFridaySaleDate(fecha);
 }
 
 export function getBlackFridayStats(items: StockItem[]): {

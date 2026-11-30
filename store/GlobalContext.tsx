@@ -2,7 +2,6 @@ import React, { createContext, useContext, useState, useEffect, ReactNode, useCa
 import { Sale, StockItem, SaleStatus, SaleType, StaffMember, StaffRole, Purchase, PurchaseType, Abono, DispatchType, DispatchStatus, CommissionAdjustment, Customer, Coupon, Cheque, ProductionRecord, CommissionType, COMMISSION_VALUES, StockHistoryEvent, Incident, IncidentStatus, IncidentPriority, IncidentHistoryEvent, IncidentComment, IncidentAttachment, UsaPurchase, UsaAbono, UsaContainerStatus, SalaryAdvance, SalaryDeduction, EmployeeLoan, LoanPayment, WorkExtra, ExtraWorkType, WeeklyPayrollRecord, SaleReturn, WeeklyAttendance, DayAttendance, TikTokLiveRecord, ValeEntrada, ValeEntradaItem, LabelPrintLog, LabelPrintProduct, DeletedSaleRecord } from '../types';
 import { normalizeDateToISO } from '../utils/salesBackup';
 import { DEFAULT_CARRIERS, suggestCarrierForSale } from '../utils/carrierUtils';
-import { isBlackFridayCode } from '../utils/blackFridayOffers';
 import { db, storage, auth } from '../firebase';
 import { signInAnonymously } from 'firebase/auth';
 import { collection, doc, setDoc, deleteDoc, onSnapshot, writeBatch, getDocs, addDoc, query, where, orderBy, increment, runTransaction } from 'firebase/firestore';
@@ -1240,9 +1239,6 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
       if (requested === CommissionType.LOTE || requested === CommissionType.MEDIO_FARDO) {
         return requested;
       }
-      if (isBlackFridayCode(codigo)) {
-        return CommissionType.FARDO_PROMO;
-      }
       return requested || (codigo ? calculateCommission(codigo) : CommissionType.FARDO_NORMAL);
     };
 
@@ -2109,8 +2105,8 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
           return CommissionType.MEDIO_FARDO;
       }
       
-      // Si es FARDO (Normal, Promo o Black Friday)
-      if (item.promocion || isBlackFridayCode(item.codigo)) {
+      // Si es FARDO (Normal o Promo)
+      if (item.promocion) {
           return CommissionType.FARDO_PROMO;
       }
       

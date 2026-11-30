@@ -12,8 +12,8 @@ export default defineConfig(({ mode }) => {
       (env.VERCEL_URL ? `https://${env.VERCEL_URL}` : '');
     const normalizedBase = rawSiteUrl ? rawSiteUrl.replace(/\/+$/, '') : '';
     const ogImageUrl = normalizedBase
-      ? `${normalizedBase}/og-black-friday-mdf.jpg?v=2`
-      : '/og-black-friday-mdf.jpg?v=2';
+      ? `${normalizedBase}/assets/mdf-logo.png`
+      : 'https://i.ibb.co/qMyZQHYg/logo-sin-fondo-1.png';
 
     return {
       server: {

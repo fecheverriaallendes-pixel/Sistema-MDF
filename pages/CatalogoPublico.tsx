@@ -1,5 +1,4 @@
 import React, { useState, useMemo } from 'react';
-import { useLocation } from 'react-router-dom';
 import {
   Search,
   Package,
@@ -23,7 +22,6 @@ import { StockItem } from '../types';
 import { smartSearchMatch } from '../utils/search';
 import { PoliticasModal, PoliticasSectionInline } from '../components/PoliticasModal';
 import { ProductFichaModal } from '../components/ProductFichaModal';
-import { BlackFridayLogo } from '../components/BlackFridayLogo';
 import {
   getSeasonBadgeStyle,
   TEMPORADAS_OPTIONS,
@@ -31,26 +29,15 @@ import {
   matchesSeason,
   formatSeasonDisplay,
 } from '../utils/productCharacteristics';
-import {
-  BLACK_FRIDAY_ACTIVE,
-  getBlackFridayOffer,
-  getBlackFridayStats,
-} from '../utils/blackFridayOffers';
 
 const LOGO_LOCAL = '/assets/mdf-logo.png';
 const LOGO_FALLBACK = 'https://i.ibb.co/qMyZQHYg/logo-sin-fondo-1.png';
 
 export default function CatalogoPublico() {
   const { stock } = useStore();
-  const location = useLocation();
-  const initialOnlyBF = useMemo(() => {
-    const params = new URLSearchParams(location.search);
-    return params.get('blackfriday') === '1' || params.get('oferta') === 'black-friday';
-  }, [location.search]);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [activeFilter, setActiveFilter] = useState<'TODOS' | 'FARDO' | 'LOTE'>('TODOS');
-  const [onlyBlackFriday, setOnlyBlackFriday] = useState<boolean>(initialOnlyBF);
   const [temporadaFilter, setTemporadaFilter] = useState<string>('TODOS');
   const [providerFilter, setProviderFilter] = useState<string>('TODOS');
   const [isPoliticasOpen, setIsPoliticasOpen] = useState(false);
@@ -61,9 +48,6 @@ export default function CatalogoPublico() {
   const availableStock = useMemo(() => {
     return stock.filter((item) => item.stockActual > 0);
   }, [stock]);
-
-  // Black Friday stats over currently available stock
-  const bfStats = useMemo(() => getBlackFridayStats(availableStock), [availableStock]);
 
   // Lista única de proveedores para el catálogo público
   const uniqueProviders = useMemo(() => {
@@ -77,9 +61,6 @@ export default function CatalogoPublico() {
     return availableStock
       .filter((item) => {
         const matchesSearch = smartSearchMatch(item, searchTerm);
-        const bfOffer = getBlackFridayOffer(item);
-        if (onlyBlackFriday && !bfOffer) return false;
-
         const itemCategory = item.categoria || 'FARDO';
         const matchesFilter = activeFilter === 'TODOS' || itemCategory === activeFilter;
 
@@ -91,24 +72,11 @@ export default function CatalogoPublico() {
 
         return matchesSearch && matchesFilter && matchesTemporada && matchesProvider;
       })
-      .sort((a, b) => {
-        // Priorizar ofertas Black Friday al principio del catálogo
-        const aOffer = getBlackFridayOffer(a) ? 1 : 0;
-        const bOffer = getBlackFridayOffer(b) ? 1 : 0;
-        if (aOffer !== bOffer) return bOffer - aOffer;
-        return (a.tipo || '').localeCompare(b.tipo || '');
-      });
-  }, [availableStock, searchTerm, activeFilter, onlyBlackFriday, temporadaFilter, providerFilter]);
+      .sort((a, b) => (a.tipo || '').localeCompare(b.tipo || ''));
+  }, [availableStock, searchTerm, activeFilter, temporadaFilter, providerFilter]);
 
   const handleWhatsAppInquiry = (item: StockItem) => {
-    const bfOffer = getBlackFridayOffer(item);
-    let details = '';
-    if (bfOffer) {
-      details += `\n• Oferta Black Friday (-${bfOffer.porcentajeDescuento}%): $${bfOffer.precioOferta.toLocaleString('es-CL')} (antes $${bfOffer.precioOriginal.toLocaleString('es-CL')})`;
-      if (bfOffer.promoExtra) details += `\n• Promo especial: ${bfOffer.promoExtra}`;
-    } else {
-      details += `\n• Precio: $${item.precioSugerido.toLocaleString('es-CL')}`;
-    }
+    let details = `\n• Precio: $${item.precioSugerido.toLocaleString('es-CL')}`;
     if (item.temporada) details += `\n• Temporada: ${formatSeasonDisplay(item.temporada)}`;
     const gen = item.generoSegmento || item.estilo;
     if (gen) details += `\n• Género/Segmento: ${gen}`;
@@ -116,17 +84,13 @@ export default function CatalogoPublico() {
     const pesoVal = item.pesoKg || item.peso;
     if (pesoVal) details += `\n• Peso: ${pesoVal} KG`;
 
-    const intro = bfOffer
-      ? `Hola! Me interesa la oferta BLACK FRIDAY del fardo: ${item.tipo} (${item.codigo})`
-      : `Hola! Me interesa el fardo: ${item.tipo} (${item.codigo})`;
-
-    const message = `${intro}${details}\n¿Tienen disponibilidad para despacho?`;
+    const message = `Hola! Me interesa el fardo: ${item.tipo} (${item.codigo})${details}\n¿Tienen disponibilidad para despacho?`;
     const encodedMessage = encodeURIComponent(message);
     window.open(`https://wa.me/56964035464?text=${encodedMessage}`, '_blank');
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col font-sans selection:bg-amber-100">
+    <div className="min-h-screen bg-slate-50 flex flex-col font-sans selection:bg-emerald-100">
       {/* Header */}
       <header className="bg-white/95 backdrop-blur border-b border-slate-200/80 sticky top-0 z-30">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
@@ -151,21 +115,6 @@ export default function CatalogoPublico() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {BLACK_FRIDAY_ACTIVE && bfStats.count > 0 && (
-              <button
-                type="button"
-                onClick={() => setOnlyBlackFriday((prev) => !prev)}
-                className={`flex items-center gap-2 pr-3 pl-1 py-1 rounded-xl border text-[11px] font-black uppercase tracking-wider transition-all whitespace-nowrap shrink-0 ${
-                  onlyBlackFriday
-                    ? 'bg-zinc-950 text-amber-300 border-amber-400 ring-2 ring-amber-400/60'
-                    : 'bg-zinc-950 hover:bg-zinc-900 text-amber-300 border-amber-400/40'
-                }`}
-                title="Mostrar solo ofertas Black Friday"
-              >
-                <BlackFridayLogo size="xs" />
-                <span>Black Friday</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setIsPoliticasOpen(true)}
@@ -178,47 +127,9 @@ export default function CatalogoPublico() {
         </div>
       </header>
 
-      {/* Hero, Black Friday Banner & Search */}
+      {/* Search & Filters */}
       <div className="bg-white px-4 sm:px-6 pb-6 pt-5 border-b border-slate-200/80">
         <div className="max-w-5xl mx-auto space-y-4">
-          {/* Black Friday Campaign Hero Banner */}
-          {BLACK_FRIDAY_ACTIVE && bfStats.count > 0 && (
-            <section className="bg-zinc-950 text-white rounded-3xl border border-amber-400/40 p-4 sm:p-5 shadow-lg shadow-zinc-950/15 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-4 min-w-0">
-                <BlackFridayLogo size="lg" />
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold text-amber-400 uppercase tracking-widest">
-                    Evento Especial · El Mundo del Fardo
-                  </p>
-                  <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white leading-tight mt-0.5">
-                    Ofertas Black Friday
-                  </h2>
-                  <p className="text-xs sm:text-sm text-zinc-300 font-medium mt-1 tabular-nums">
-                    {bfStats.count} fardos rebajados · Hasta{' '}
-                    <span className="text-amber-300 font-extrabold">
-                      {bfStats.maxDiscountPercent}% OFF
-                    </span>{' '}
-                    y packs 3x $100.000
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setOnlyBlackFriday((prev) => !prev)}
-                className={`px-5 py-3 rounded-xl font-black text-xs uppercase tracking-wider transition-all whitespace-nowrap shrink-0 ${
-                  onlyBlackFriday
-                    ? 'bg-white/10 text-white border border-white/20 hover:bg-white/20'
-                    : 'bg-amber-400 hover:bg-amber-300 text-zinc-950 shadow-md shadow-amber-400/20'
-                }`}
-              >
-                {onlyBlackFriday
-                  ? 'Ver Catálogo Completo'
-                  : `Black Friday (${bfStats.count})`}
-              </button>
-            </section>
-          )}
-
           {/* Search & Policy row */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
             <div className="relative group md:col-span-7">
@@ -260,31 +171,13 @@ export default function CatalogoPublico() {
             </button>
           </div>
 
-          {/* Primary Type & Black Friday Filter Tabs */}
+          {/* Primary Type Filter Tabs */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-            {BLACK_FRIDAY_ACTIVE && bfStats.count > 0 && (
-              <button
-                type="button"
-                onClick={() => setOnlyBlackFriday((prev) => !prev)}
-                className={`whitespace-nowrap shrink-0 pl-1.5 pr-4 py-1.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all flex items-center gap-2 ${
-                  onlyBlackFriday
-                    ? 'bg-zinc-950 text-amber-300 ring-2 ring-amber-400 shadow-md'
-                    : 'bg-zinc-900 text-white border border-amber-400/40 hover:bg-zinc-800'
-                }`}
-              >
-                <BlackFridayLogo size="xs" />
-                <span>Black Friday ({bfStats.count})</span>
-              </button>
-            )}
-
             <button
               type="button"
-              onClick={() => {
-                setActiveFilter('TODOS');
-                setOnlyBlackFriday(false);
-              }}
+              onClick={() => setActiveFilter('TODOS')}
               className={`whitespace-nowrap shrink-0 px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
-                activeFilter === 'TODOS' && !onlyBlackFriday
+                activeFilter === 'TODOS'
                   ? 'bg-slate-900 text-white shadow-sm'
                   : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
               }`}
@@ -390,20 +283,17 @@ export default function CatalogoPublico() {
 
           {/* Active Filters Summary */}
           {(searchTerm ||
-            onlyBlackFriday ||
             activeFilter !== 'TODOS' ||
             temporadaFilter !== 'TODOS' ||
             providerFilter !== 'TODOS') && (
             <div className="pt-3 flex items-center justify-between border-t border-slate-100">
               <div className="text-xs font-bold text-slate-600 tabular-nums">
                 Mostrando {filteredStock.length} de {availableStock.length} disponibles
-                {onlyBlackFriday ? ' · Solo ofertas Black Friday' : ''}
               </div>
               <button
                 type="button"
                 onClick={() => {
                   setSearchTerm('');
-                  setOnlyBlackFriday(false);
                   setActiveFilter('TODOS');
                   setTemporadaFilter('TODOS');
                   setProviderFilter('TODOS');
@@ -422,7 +312,6 @@ export default function CatalogoPublico() {
         {filteredStock.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {filteredStock.map((item) => {
-              const bfOffer = getBlackFridayOffer(item);
               const temporadasList = parseTemporadas(item.temporada);
               const tallas = item.tallas || 'A consultar';
               const pesoVal = item.pesoKg || item.peso;
@@ -434,33 +323,9 @@ export default function CatalogoPublico() {
               return (
                 <article
                   key={item.id}
-                  className={`bg-white rounded-3xl overflow-hidden flex flex-col justify-between transition-all ${
-                    bfOffer
-                      ? 'border-2 border-zinc-900 shadow-lg shadow-zinc-900/10 ring-1 ring-amber-400/40'
-                      : 'border border-slate-200/90 shadow-sm'
-                  }`}
+                  className="bg-white rounded-3xl overflow-hidden flex flex-col justify-between transition-all border border-slate-200/90 shadow-sm"
                 >
                   <div>
-                    {/* Black Friday Card Banner Strip */}
-                    {bfOffer && (
-                      <div className="bg-zinc-950 px-5 py-2.5 flex items-center justify-between gap-3 border-b border-amber-400/35">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <BlackFridayLogo size="xs" />
-                          <div className="flex flex-col leading-none">
-                            <span className="text-[11px] font-black text-amber-400 uppercase tracking-widest">
-                              Oferta Black Friday
-                            </span>
-                            <span className="text-[10px] font-semibold text-zinc-400 mt-0.5 tabular-nums">
-                              Ahorras ${bfOffer.ahorro.toLocaleString('es-CL')}
-                            </span>
-                          </div>
-                        </div>
-                        <span className="px-2.5 py-1 bg-amber-400 text-zinc-950 rounded-lg text-xs font-black tracking-tight tabular-nums whitespace-nowrap shrink-0">
-                          -{bfOffer.porcentajeDescuento}% OFF
-                        </span>
-                      </div>
-                    )}
-
                     <div className="p-5 sm:p-6 flex flex-col space-y-4">
                       {/* Top Row: Code, Unit, Season */}
                       <div className="flex justify-between items-start gap-3">
@@ -554,49 +419,14 @@ export default function CatalogoPublico() {
 
                   <div>
                     {/* Price & Stock Block */}
-                    <div
-                      className={`px-5 sm:px-6 py-4 border-t flex items-end justify-between gap-3 ${
-                        bfOffer
-                          ? 'bg-amber-50/60 border-amber-200/80'
-                          : 'bg-white border-slate-100'
-                      }`}
-                    >
+                    <div className="px-5 sm:px-6 py-4 border-t border-slate-100 bg-white flex items-end justify-between gap-3">
                       <div className="min-w-0">
-                        {bfOffer ? (
-                          <>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-[10px] font-extrabold text-zinc-700 uppercase tracking-wider">
-                                Antes
-                              </span>
-                              <span className="text-base font-bold text-slate-400 line-through decoration-red-500/80 decoration-2 tabular-nums">
-                                ${bfOffer.precioOriginal.toLocaleString('es-CL')}
-                              </span>
-                            </div>
-                            <div className="flex items-baseline gap-2 mt-0.5 flex-wrap">
-                              <p className="text-3xl sm:text-4xl font-black text-red-600 tracking-tighter leading-none tabular-nums">
-                                ${bfOffer.precioOferta.toLocaleString('es-CL')}
-                              </p>
-                              <span className="text-[11px] font-extrabold text-zinc-900 uppercase">
-                                Black Friday
-                              </span>
-                            </div>
-                            {bfOffer.promoExtra && (
-                              <div className="mt-2 inline-flex items-center gap-2 px-3 py-1 bg-zinc-950 text-amber-300 rounded-lg border border-amber-400/40 text-xs font-black uppercase tracking-wide">
-                                <span>Promo Pack</span>
-                                <span className="text-white tabular-nums">{bfOffer.promoExtra}</span>
-                              </div>
-                            )}
-                          </>
-                        ) : (
-                          <>
-                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">
-                              Precio Sugerido
-                            </p>
-                            <p className="text-3xl font-black text-slate-900 tracking-tighter leading-none tabular-nums">
-                              ${item.precioSugerido.toLocaleString('es-CL')}
-                            </p>
-                          </>
-                        )}
+                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">
+                          Precio Sugerido
+                        </p>
+                        <p className="text-3xl font-black text-slate-900 tracking-tighter leading-none tabular-nums">
+                          ${item.precioSugerido.toLocaleString('es-CL')}
+                        </p>
                       </div>
 
                       <div
@@ -624,11 +454,7 @@ export default function CatalogoPublico() {
                       <button
                         type="button"
                         onClick={() => handleWhatsAppInquiry(item)}
-                        className={`py-3.5 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
-                          bfOffer
-                            ? 'bg-zinc-950 hover:bg-zinc-800 text-amber-300'
-                            : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                        }`}
+                        className="py-3.5 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors whitespace-nowrap bg-emerald-600 hover:bg-emerald-700 text-white"
                       >
                         <MessageCircle size={15} className="shrink-0" /> Consultar WhatsApp
                       </button>
@@ -673,7 +499,7 @@ export default function CatalogoPublico() {
         <div className="flex items-center justify-center gap-2 text-slate-400 mb-3">
           <AlertCircle size={15} />
           <p className="text-xs font-medium">
-            Los precios Black Friday y el stock están sujetos a disponibilidad en bodega
+            Los precios y el stock están sujetos a disponibilidad en bodega
           </p>
         </div>
         <button
