@@ -27,11 +27,15 @@ const DEFAULT_COMMISSION_VALUES: Record<string, number> = {
   [CommissionType.MEDIO_FARDO]: 1500,
   [CommissionType.LOTE]: 1000,
   [CommissionType.MAYORISTA]: 1500,
+  [CommissionType.PACA_GRANDE]: 8000,
 };
 
 export default function Comisiones() {
   const { sales, staff, adjustments, addAdjustment, removeAdjustment, playSound, stock, commissionValues } = useStore();
-  const effectiveCommissionValues = commissionValues || DEFAULT_COMMISSION_VALUES;
+  const effectiveCommissionValues = useMemo(
+    () => ({ ...DEFAULT_COMMISSION_VALUES, ...(commissionValues || {}) }),
+    [commissionValues]
+  );
   const [selectedWeekOffset, setSelectedWeekOffset] = useState(0);
   const [showAdjustmentForm, setShowAdjustmentForm] = useState(false);
   const [newAdjustment, setNewAdjustment] = useState({
@@ -168,11 +172,19 @@ export default function Comisiones() {
       const processEntry = (tipo: CommissionType | undefined, qty: number, codigo: string, esManual: boolean = false, saleVariante?: string) => {
           let finalTipo = tipo;
           
-          const uppercaseCode = (codigo || '').toUpperCase();
+          const uppercaseCode = (codigo || '').trim().toUpperCase();
           const variantUpper = (saleVariante || '').toUpperCase();
+          const matchedStock = stock.find(item => (item.codigo || '').trim().toUpperCase() === uppercaseCode);
 
           // Force correct type if detection is certain, regardless of saved tipoComision
-          if (s.esMayorista || tipo === CommissionType.MAYORISTA) {
+          if (
+             tipo === CommissionType.PACA_GRANDE ||
+             variantUpper.includes('PACA GRANDE') ||
+             matchedStock?.categoria === 'PACA GRANDE' ||
+             matchedStock?.unidad === 'PACA GRANDE'
+          ) {
+             finalTipo = CommissionType.PACA_GRANDE;
+          } else if (s.esMayorista || tipo === CommissionType.MAYORISTA) {
              finalTipo = CommissionType.MAYORISTA;
           } else if (uppercaseCode.startsWith('L') || variantUpper.includes('LOTE')) {
              finalTipo = CommissionType.LOTE;
@@ -238,7 +250,7 @@ export default function Comisiones() {
     });
 
     return Object.entries(report).sort((a, b) => b[1].total - a[1].total);
-  }, [weeklySales, weeklyAdjustments]);
+  }, [weeklySales, weeklyAdjustments, stock, effectiveCommissionValues]);
 
   const totalCommissionsToPay = useMemo(() => 
     sellerCommissions.reduce((acc, [_, data]) => acc + (data.total || 0), 0)
@@ -465,6 +477,9 @@ export default function Comisiones() {
                                {entry.tipo === CommissionType.MAYORISTA && (
                                  <span className="px-2 py-0.5 bg-purple-100 text-purple-700 text-[8px] font-black rounded-md uppercase tracking-tighter">Mayorista</span>
                                )}
+                               {entry.tipo === CommissionType.PACA_GRANDE && (
+                                 <span className="px-2 py-0.5 bg-purple-100 text-purple-700 text-[8px] font-black rounded-md uppercase tracking-tighter">Paca Grande</span>
+                               )}
                                {entry.esManual ? (
                                  <span className="px-2 py-0.5 bg-red-50 text-red-400 text-[8px] font-black rounded-md uppercase tracking-tighter">Manual</span>
                                ) : (
@@ -528,7 +543,7 @@ export default function Comisiones() {
                       <td className="py-2 font-bold uppercase">
                         {stock.find(item => item.codigo === entry.codigo)?.tipo || entry.codigo}
                         <span className="ml-2 text-[7px] text-slate-400">
-                           ({entry.source === 'Nota de Venta' ? 'NOTA' : 'REG'}) · {entry.tipo === CommissionType.MAYORISTA ? 'MAYORISTA' : (entry.esManual ? 'MANUAL' : 'STOCK')}
+                           ({entry.source === 'Nota de Venta' ? 'NOTA' : 'REG'}) · {entry.tipo === CommissionType.PACA_GRANDE ? 'PACA GRANDE' : entry.tipo === CommissionType.MAYORISTA ? 'MAYORISTA' : (entry.esManual ? 'MANUAL' : 'STOCK')}
                         </span>
                       </td>
                        <td className="py-2 text-right font-black">

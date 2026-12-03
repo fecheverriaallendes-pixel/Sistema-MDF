@@ -151,7 +151,7 @@ export default function Catalogo() {
   const location = useLocation();
   const [searchTerm, setSearchTerm] = useState('');
   const [providerFilter, setProviderFilter] = useState('TODOS');
-  const [categoryFilter, setCategoryFilter] = useState<'TODOS' | 'FARDO' | 'LOTE'>('TODOS');
+  const [categoryFilter, setCategoryFilter] = useState<'TODOS' | 'FARDO' | 'LOTE' | 'PACA GRANDE'>('TODOS');
   const [temporadaFilter, setTemporadaFilter] = useState('TODOS');
   const [generoFilter, setGeneroFilter] = useState('TODOS');
   const [sortOrder, setSortOrder] = useState<SortOption>('alpha-asc');
@@ -418,17 +418,17 @@ export default function Catalogo() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-          <div className="flex bg-slate-100 p-1.5 rounded-[24px] shadow-inner sm:col-span-2 lg:col-span-1">
-            {(['TODOS', 'FARDO', 'LOTE'] as const).map((cat) => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-3">
+          <div className="flex bg-slate-100 p-1.5 rounded-[24px] shadow-inner sm:col-span-2 lg:col-span-2 gap-1">
+            {(['TODOS', 'FARDO', 'LOTE', 'PACA GRANDE'] as const).map((cat) => (
               <button
                 key={cat}
                 onClick={() => { setCategoryFilter(cat); playSound('click'); }}
-                className={`flex-1 py-3 rounded-[18px] font-black text-[9px] uppercase tracking-widest transition-all ${
+                className={`flex-1 py-3 px-2 rounded-[18px] font-black text-[9px] uppercase tracking-wider transition-all whitespace-nowrap ${
                   categoryFilter === cat ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
                 }`}
               >
-                {cat === 'TODOS' ? 'Todos' : cat === 'FARDO' ? 'Fardos' : 'Lotes'}
+                {cat === 'TODOS' ? 'Todos' : cat === 'FARDO' ? 'Fardos' : cat === 'LOTE' ? 'Lotes' : 'Paca Grande'}
               </button>
             ))}
           </div>

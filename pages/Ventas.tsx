@@ -2,7 +2,7 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { Search, Phone, CheckCircle2, AlertCircle, X, Save, MapPin, CreditCard, UserCheck, Tag, Info, FileEdit, BadgeDollarSign, Truck, Building2, Home, Package, Trash2, Camera, Archive, RotateCcw, Send, ShieldAlert, Lock, Printer, ChevronLeft, ChevronRight, AlertTriangle } from 'lucide-react';
 import { useStore } from '../store/GlobalContext';
-import { SaleStatus, SaleType, Sale, DispatchType, StaffRole } from '../types';
+import { SaleStatus, SaleType, Sale, DispatchType, StaffRole, CommissionType } from '../types';
 import { smartTextMatch } from '../utils/search';
 import { matchRut, cleanRut, formatRut } from '../utils/rutUtils';
 import { Label } from '../components/Label';
@@ -863,12 +863,20 @@ export default function Ventas() {
                     required 
                     className="w-full px-7 py-4 bg-blue-50 border-2 border-blue-200 text-blue-900 rounded-[24px] font-black text-lg outline-none appearance-none" 
                     value={editingSale.variante} 
-                    onChange={(e) => setEditingSale({...editingSale, variante: e.target.value})}
+                    onChange={(e) => {
+                      const newVar = e.target.value;
+                      setEditingSale({
+                        ...editingSale,
+                        variante: newVar,
+                        tipoComision: newVar === 'PACA GRANDE' ? CommissionType.PACA_GRANDE : editingSale.tipoComision
+                      });
+                    }}
                   >
                     <option value="">SELECCIONAR TIPO...</option>
                     <option value="FARDO">FARDO COMPLETO</option>
                     <option value="MEDIO FARDO">MEDIO FARDO</option>
                     <option value="LOTE">LOTE</option>
+                    <option value="PACA GRANDE">PACA GRANDE</option>
                     <option value="SACO">SACO</option>
                     <option value="PACK">PACK</option>
                   </select>

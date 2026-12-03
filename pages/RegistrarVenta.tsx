@@ -80,6 +80,7 @@ export default function RegistrarVenta() {
       const getStandardCommission = (codigo?: string) => {
         const found = codigo ? stock.find(s => s.codigo === codigo.trim().toUpperCase()) : null;
         if (found) {
+          if (found.categoria === 'PACA GRANDE' || found.unidad === 'PACA GRANDE') return CommissionType.PACA_GRANDE;
           if (found.categoria === 'LOTE' || found.unidad === 'LOTE') return CommissionType.LOTE;
           if (found.unidad === 'MEDIO FARDO') return CommissionType.MEDIO_FARDO;
           if (found.promocion) return CommissionType.FARDO_PROMO;
@@ -258,7 +259,10 @@ export default function RegistrarVenta() {
     
     // Determine commission type correctly
     let newCommissionType = CommissionType.FARDO_NORMAL;
-    if (esMayorista) {
+    const isPacaGrande = Boolean(foundItem && (foundItem.categoria === 'PACA GRANDE' || foundItem.unidad === 'PACA GRANDE'));
+    if (isPacaGrande) {
+        newCommissionType = CommissionType.PACA_GRANDE;
+    } else if (esMayorista) {
         newCommissionType = CommissionType.MAYORISTA;
     } else if (foundItem) {
         if (foundItem.categoria === 'LOTE' || foundItem.unidad === 'LOTE') {
@@ -280,6 +284,7 @@ export default function RegistrarVenta() {
           codigoFardo: uppercaseCode, 
           valorUnitario: price,
           tipoComision: newCommissionType,
+          variante: isPacaGrande ? 'PACA GRANDE' : prev.variante,
           esManual
       }));
     }
@@ -350,7 +355,10 @@ export default function RegistrarVenta() {
 
     const isPartnerSale = isLautaroOrFardolandia(formData.vendedor);
 
-    const resolveCommission = (current?: CommissionType): CommissionType => {
+    const resolveCommission = (current?: CommissionType, variante?: string): CommissionType => {
+      if (current === CommissionType.PACA_GRANDE || (variante || '').toUpperCase().includes('PACA GRANDE')) {
+        return CommissionType.PACA_GRANDE;
+      }
       if (!isQuick && esMayorista) return CommissionType.MAYORISTA;
       if (current === CommissionType.LOTE || current === CommissionType.MEDIO_FARDO) return current;
       return current || CommissionType.FARDO_NORMAL;
@@ -362,11 +370,11 @@ export default function RegistrarVenta() {
       nombreEmpresa: isPartnerSale ? 'Fardolandia' : undefined,
       tipoVenta: isQuick ? SaleType.LIVE : isNotaVenta ? SaleType.NOTA_VENTA : SaleType.NORMAL,
       esMayorista: !isQuick && esMayorista,
-      tipoComision: resolveCommission(formData.tipoComision),
+      tipoComision: resolveCommission(formData.tipoComision, formData.variante),
       items: isNotaVenta ? items.map(item => ({
         ...item,
         tipoComision: resolveCommission(item.tipoComision),
-        esMayorista
+        esMayorista: item.tipoComision === CommissionType.PACA_GRANDE ? false : esMayorista
       })) : undefined,
       total: isNotaVenta ? items.reduce((acc, item) => acc + item.valorUnitario * item.cantidad, 0) : formData.valorUnitario * (formData.cantidad || 1),
       status: SaleStatus.PENDIENTE,
@@ -927,6 +935,7 @@ export default function RegistrarVenta() {
                           <option value={CommissionType.FARDO_PROMO}>PROMO ($1.500)</option>
                           <option value={CommissionType.MEDIO_FARDO}>MEDIO ($1.500)</option>
                           <option value={CommissionType.LOTE}>LOTE ($1.000)</option>
+                          <option value={CommissionType.PACA_GRANDE}>PACA GRANDE ($8.000)</option>
                           <option value={CommissionType.MAYORISTA}>MAYORISTA ($1.500)</option>
                       </select>
                       <button type="button" onClick={() => { 
@@ -942,8 +951,14 @@ export default function RegistrarVenta() {
                                       return;
                                   }
                               }
-                              const finalItemComm = esMayorista ? CommissionType.MAYORISTA : newItem.tipoComision;
-                              setItems([...items, { ...newItem, tipoComision: finalItemComm, esMayorista }]);
+                              const isPacaGrandeItem =
+                                newItem.tipoComision === CommissionType.PACA_GRANDE ||
+                                foundStockItem?.categoria === 'PACA GRANDE' ||
+                                foundStockItem?.unidad === 'PACA GRANDE';
+                              const finalItemComm = isPacaGrandeItem
+                                ? CommissionType.PACA_GRANDE
+                                : (esMayorista ? CommissionType.MAYORISTA : newItem.tipoComision);
+                              setItems([...items, { ...newItem, tipoComision: finalItemComm, esMayorista: isPacaGrandeItem ? false : esMayorista }]);
                               setNewItem({codigoFardo: '', cantidad: 1, valorUnitario: 0, esManual: false, tipoComision: esMayorista ? CommissionType.MAYORISTA : CommissionType.FARDO_NORMAL});
                           }
                       }} className="bg-amber-600 text-white rounded-2xl px-4 font-black text-lg hover:bg-amber-700">+</button>
@@ -1007,6 +1022,9 @@ export default function RegistrarVenta() {
                             <span>{item.cantidad} x {stock.find(s => s.codigo === item.codigoFardo)?.tipo || item.codigoFardo}</span>
                             {(item.tipoComision === CommissionType.MAYORISTA || item.esMayorista) && (
                               <span className="px-1.5 py-0.5 bg-purple-100 text-purple-700 text-[9px] font-black rounded uppercase">Mayorista ($1.500)</span>
+                            )}
+                            {item.tipoComision === CommissionType.PACA_GRANDE && (
+                              <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 text-[9px] font-black rounded uppercase">Paca Grande ($8.000)</span>
                             )}
                           </div>
                           <div className="flex items-center gap-3">
@@ -1196,7 +1214,9 @@ export default function RegistrarVenta() {
                 <select required className="w-full px-7 py-5 bg-white border-2 border-blue-100 rounded-[24px] font-black text-lg" value={formData.variante} onChange={(e) => {
                     const newVar = e.target.value;
                     let newComm = formData.tipoComision;
-                    if (formData.esManual) {
+                    if (newVar === 'PACA GRANDE') {
+                        newComm = CommissionType.PACA_GRANDE;
+                    } else if (formData.esManual) {
                         if (newVar === 'LOTE') newComm = CommissionType.LOTE;
                         else if (newVar === 'MEDIO FARDO') newComm = CommissionType.MEDIO_FARDO;
                         else if (newVar === 'FARDO') newComm = CommissionType.FARDO_NORMAL;
@@ -1208,6 +1228,7 @@ export default function RegistrarVenta() {
                     <option value="MEDIO FARDO">MEDIO FARDO</option>
                     <option value="SACO">SACO</option>
                     <option value="LOTE">LOTE</option>
+                    <option value="PACA GRANDE">PACA GRANDE</option>
                 </select>
               </div>
               <div className="md:col-span-2 space-y-4">

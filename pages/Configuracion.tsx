@@ -58,15 +58,18 @@ export default function Configuracion() {
   const [formReenfardado, setFormReenfardado] = useState<number>(0);
 
   useEffect(() => {
+    const defaults: Record<string, number> = {
+      'Fardo Normal ($3.000)': 3000,
+      'Fardo Promoción ($1.500)': 1500,
+      'Medio Fardo ($1.500)': 1500,
+      'Lote ($1.000)': 1000,
+      'Mayorista ($1.500)': 1500,
+      'Paca Grande ($8.000)': 8000,
+    };
     if (commissionValues) {
-      setFormComisiones(commissionValues);
+      setFormComisiones({ ...defaults, ...commissionValues });
     } else {
-      setFormComisiones({
-        'Fardo Normal ($3.000)': 3000,
-        'Fardo Promoción ($1.500)': 1500,
-        'Medio Fardo ($1.500)': 1500,
-        'Lote ($1.000)': 1000
-      });
+      setFormComisiones(defaults);
     }
     setFormReenfardado(pagoReenfardado || 4000);
   }, [commissionValues, pagoReenfardado]);

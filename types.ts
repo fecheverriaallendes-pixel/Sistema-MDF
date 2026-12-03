@@ -53,7 +53,8 @@ export enum CommissionType {
   FARDO_PROMO = 'Fardo Promoción ($1.500)',
   MEDIO_FARDO = 'Medio Fardo ($1.500)',
   LOTE = 'Lote ($1.000)',
-  MAYORISTA = 'Mayorista ($1.500)'
+  MAYORISTA = 'Mayorista ($1.500)',
+  PACA_GRANDE = 'Paca Grande ($8.000)'
 }
 
 export const COMMISSION_VALUES: Record<CommissionType, number> = {
@@ -61,7 +62,8 @@ export const COMMISSION_VALUES: Record<CommissionType, number> = {
   [CommissionType.FARDO_PROMO]: 1500,
   [CommissionType.MEDIO_FARDO]: 1500,
   [CommissionType.LOTE]: 1000,
-  [CommissionType.MAYORISTA]: 1500
+  [CommissionType.MAYORISTA]: 1500,
+  [CommissionType.PACA_GRANDE]: 8000
 };
 
 export enum StaffRole {
@@ -410,8 +412,8 @@ export interface StockItem {
   precioSugerido: number;
   stockActual: number; 
   disponible: boolean;
-  unidad: 'FARDO' | 'PIEZA' | 'MEDIO FARDO' | 'LOTE' | string;
-  categoria?: 'FARDO' | 'LOTE' | string;
+  unidad: 'FARDO' | 'PIEZA' | 'MEDIO FARDO' | 'LOTE' | 'PACA GRANDE' | string;
+  categoria?: 'FARDO' | 'LOTE' | 'PACA GRANDE' | string;
   peso?: number; // Para lotes (10 o 20 kgs)
   promocion?: boolean;
   observaciones?: string;
@@ -618,8 +620,8 @@ export interface ValeEntradaItem {
   id: string;
   codigo: string;
   tipo: string;
-  categoria?: 'FARDO' | 'LOTE' | string;
-  unidad?: 'FARDO' | 'PIEZA' | 'MEDIO FARDO' | 'LOTE' | string;
+  categoria?: 'FARDO' | 'LOTE' | 'PACA GRANDE' | string;
+  unidad?: 'FARDO' | 'PIEZA' | 'MEDIO FARDO' | 'LOTE' | 'PACA GRANDE' | string;
   proveedor?: string;
   cantidad: number;
   precioCosto?: number;

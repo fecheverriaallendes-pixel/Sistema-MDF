@@ -16,24 +16,28 @@ export const ReportModal = ({ isOpen, onClose, title, sales, stats }: ReportProp
 
   const totalVentas = sales.reduce((acc, s) => acc + (s.total || 0), 0);
 
-  const vendedores: Record<string, { fardos: number; lotes: number; cantNormal: number; cantPromo: number; ventas: number }> = {};
+  const vendedores: Record<string, { fardos: number; lotes: number; pacasGrandes: number; cantNormal: number; cantPromo: number; ventas: number }> = {};
   
   sales.forEach(s => {
     if (!vendedores[s.vendedor]) {
-      vendedores[s.vendedor] = { fardos: 0, lotes: 0, cantNormal: 0, cantPromo: 0, ventas: 0 };
+      vendedores[s.vendedor] = { fardos: 0, lotes: 0, pacasGrandes: 0, cantNormal: 0, cantPromo: 0, ventas: 0 };
     }
 
-    const processEntry = (tipo: CommissionType | undefined, qty: number, codigo: string, totalItem: number) => {
+    const processEntry = (tipo: CommissionType | undefined, qty: number, codigo: string, totalItem: number, variante?: string) => {
         // Categorización basada en tipo de comisión para total consistencia
-        let finalTipo = tipo || (codigo.startsWith('L') ? CommissionType.LOTE : CommissionType.FARDO_NORMAL);
+        const variantUpper = (variante || '').toUpperCase();
+        let finalTipo = tipo || (variantUpper.includes('PACA GRANDE') ? CommissionType.PACA_GRANDE : codigo.startsWith('L') ? CommissionType.LOTE : CommissionType.FARDO_NORMAL);
         if (finalTipo === CommissionType.FARDO_NORMAL && shouldApplyBlackFridayPromoCommission(codigo, s.fecha)) {
           finalTipo = CommissionType.FARDO_PROMO;
         }
         
-        const isLote = finalTipo === CommissionType.LOTE;
+        const isPacaGrande = finalTipo === CommissionType.PACA_GRANDE || variantUpper.includes('PACA GRANDE');
+        const isLote = !isPacaGrande && finalTipo === CommissionType.LOTE;
         const isPromo = finalTipo === CommissionType.FARDO_PROMO || finalTipo === CommissionType.MAYORISTA;
         
-        if (isLote) {
+        if (isPacaGrande) {
+          vendedores[s.vendedor].pacasGrandes += qty;
+        } else if (isLote) {
           vendedores[s.vendedor].lotes += qty;
         } else {
           vendedores[s.vendedor].fardos += qty;
@@ -53,12 +57,13 @@ export const ReportModal = ({ isOpen, onClose, title, sales, stats }: ReportProp
             processEntry(item.tipoComision, item.cantidad, item.codigoFardo, item.valorUnitario * item.cantidad);
         });
     } else {
-        processEntry(s.tipoComision, s.cantidad || 1, s.codigoFardo || '', s.total || 0);
+        processEntry(s.tipoComision, s.cantidad || 1, s.codigoFardo || '', s.total || 0, s.variante);
     }
   });
 
   const totalFardos = Object.values(vendedores).reduce((acc, v) => acc + v.fardos, 0);
   const totalLotes = Object.values(vendedores).reduce((acc, v) => acc + v.lotes, 0);
+  const totalPacasGrandes = Object.values(vendedores).reduce((acc, v) => acc + v.pacasGrandes, 0);
 
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
@@ -81,6 +86,9 @@ export const ReportModal = ({ isOpen, onClose, title, sales, stats }: ReportProp
               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Resumen Unidades</p>
               <p className="text-xl font-black text-slate-900 uppercase">
                 📦 Fardos: <span className="text-blue-600">{totalFardos}</span> | 🏷️ Lotes: <span className="text-amber-600">{totalLotes}</span>
+                {totalPacasGrandes > 0 && (
+                  <> | 🟣 Pacas: <span className="text-purple-600">{totalPacasGrandes}</span></>
+                )}
               </p>
             </div>
           </div>
@@ -100,8 +108,8 @@ export const ReportModal = ({ isOpen, onClose, title, sales, stats }: ReportProp
                 <tr key={vend} className="text-sm font-bold text-slate-700">
                   <td className="p-4 font-black">{vend}</td>
                   <td className="p-4">
-                    {data.fardos + data.lotes}
-                    <div className="text-[10px] text-slate-400">F:{data.fardos} L:{data.lotes}</div>
+                    {data.fardos + data.lotes + data.pacasGrandes}
+                    <div className="text-[10px] text-slate-400">F:{data.fardos} L:{data.lotes}{data.pacasGrandes > 0 ? ` PG:${data.pacasGrandes}` : ''}</div>
                   </td>
                   <td className="p-4 text-blue-700 bg-blue-50">{data.cantNormal}</td>
                   <td className="p-4 text-red-700 bg-red-50">{data.cantPromo}</td>

@@ -61,8 +61,8 @@ export const ValeEntradaModal: React.FC<ValeEntradaModalProps> = ({ onClose, onV
     proveedor: '',
     precioCosto: 0,
     precioSugerido: 0,
-    unidad: 'FARDO' as 'FARDO' | 'PIEZA' | 'MEDIO FARDO' | 'LOTE',
-    categoria: 'FARDO' as 'FARDO' | 'LOTE',
+    unidad: 'FARDO' as 'FARDO' | 'PIEZA' | 'MEDIO FARDO' | 'LOTE' | 'PACA GRANDE',
+    categoria: 'FARDO' as 'FARDO' | 'LOTE' | 'PACA GRANDE',
     peso: 0,
     cantidadInicialVale: 1
   });
@@ -1011,14 +1011,14 @@ export const ValeEntradaModal: React.FC<ValeEntradaModalProps> = ({ onClose, onV
 
             <form onSubmit={handleSaveNewProduct} className="p-6 sm:p-8 space-y-5">
               {/* Categoría y Unidad */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider">Categoría</label>
-                  <div className="flex bg-slate-100 p-1 rounded-2xl">
+                  <div className="flex bg-slate-100 p-1 rounded-2xl gap-1">
                     <button
                       type="button"
                       onClick={() => setNewProductForm({...newProductForm, categoria: 'FARDO', unidad: 'FARDO'})}
-                      className={`flex-1 py-2 rounded-xl text-[10px] font-black uppercase transition-all ${
+                      className={`flex-1 py-2 px-1.5 rounded-xl text-[10px] font-black uppercase transition-all ${
                         newProductForm.categoria === 'FARDO' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500'
                       }`}
                     >
@@ -1027,11 +1027,20 @@ export const ValeEntradaModal: React.FC<ValeEntradaModalProps> = ({ onClose, onV
                     <button
                       type="button"
                       onClick={() => setNewProductForm({...newProductForm, categoria: 'LOTE', unidad: 'LOTE'})}
-                      className={`flex-1 py-2 rounded-xl text-[10px] font-black uppercase transition-all ${
+                      className={`flex-1 py-2 px-1.5 rounded-xl text-[10px] font-black uppercase transition-all ${
                         newProductForm.categoria === 'LOTE' ? 'bg-amber-500 text-white shadow-sm' : 'text-slate-500'
                       }`}
                     >
                       Lote
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNewProductForm({...newProductForm, categoria: 'PACA GRANDE', unidad: 'PACA GRANDE'})}
+                      className={`flex-1 py-2 px-1.5 rounded-xl text-[10px] font-black uppercase transition-all whitespace-nowrap ${
+                        newProductForm.categoria === 'PACA GRANDE' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-500'
+                      }`}
+                    >
+                      Paca Grande
                     </button>
                   </div>
                 </div>
@@ -1046,6 +1055,7 @@ export const ValeEntradaModal: React.FC<ValeEntradaModalProps> = ({ onClose, onV
                     <option value="FARDO">FARDO</option>
                     <option value="MEDIO FARDO">MEDIO FARDO</option>
                     <option value="LOTE">LOTE</option>
+                    <option value="PACA GRANDE">PACA GRANDE</option>
                     <option value="PIEZA">PIEZA</option>
                   </select>
                 </div>

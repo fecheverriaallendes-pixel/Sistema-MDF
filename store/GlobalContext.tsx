@@ -636,7 +636,8 @@ const DEFAULT_COMMISSION_VALUES: Record<string, number> = {
   'Fardo Promoción ($1.500)': 1500,
   'Medio Fardo ($1.500)': 1500,
   'Lote ($1.000)': 1000,
-  'Mayorista ($1.500)': 1500
+  'Mayorista ($1.500)': 1500,
+  'Paca Grande ($8.000)': 8000
 };
 const DEFAULT_PAGO_REENFARDADO = 4000;
 
@@ -1233,13 +1234,23 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
     const rawItems = saleData.items || [];
     const resolveSaleItemCommission = (
       codigo?: string,
-      requested?: CommissionType
+      requested?: CommissionType,
+      variante?: string
     ): CommissionType => {
+      const detectedFromStock = codigo ? calculateCommission(codigo) : undefined;
+      const variantUpper = (variante || '').toUpperCase();
+      if (
+        requested === CommissionType.PACA_GRANDE ||
+        detectedFromStock === CommissionType.PACA_GRANDE ||
+        variantUpper.includes('PACA GRANDE')
+      ) {
+        return CommissionType.PACA_GRANDE;
+      }
       if (isMayorista) return CommissionType.MAYORISTA;
       if (requested === CommissionType.LOTE || requested === CommissionType.MEDIO_FARDO) {
         return requested;
       }
-      return requested || (codigo ? calculateCommission(codigo) : CommissionType.FARDO_NORMAL);
+      return requested || detectedFromStock || CommissionType.FARDO_NORMAL;
     };
 
     const items = rawItems.map(item => ({
@@ -1252,7 +1263,7 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
        ? items.reduce((acc, item) => acc + item.valorUnitario * item.cantidad, 0)
        : (saleData.valorUnitario || 0) * (saleData.cantidad || 0);
 
-    const defaultCommission = resolveSaleItemCommission(saleData.codigoFardo, saleData.tipoComision);
+    const defaultCommission = resolveSaleItemCommission(saleData.codigoFardo, saleData.tipoComision, saleData.variante);
 
     // Piso local de seguridad (nunca inferior a ventas activas, eliminadas o contador conocido)
     const activeMax = sales.length > 0 ? Math.max(...sales.map(s => Number(s.numeroVenta) || 0)) : 0;
@@ -2092,9 +2103,15 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
   };
   
   const calculateCommission = (codigoFardo: string): CommissionType => {
-      const item = stock.find(i => i.codigo === codigoFardo);
+      const normalizedCode = (codigoFardo || '').trim().toUpperCase();
+      const item = stock.find(i => (i.codigo || '').trim().toUpperCase() === normalizedCode);
       if (!item) return CommissionType.FARDO_NORMAL;
       
+      // Si es PACA GRANDE
+      if (item.categoria === 'PACA GRANDE' || item.unidad === 'PACA GRANDE') {
+          return CommissionType.PACA_GRANDE;
+      }
+
       // Si es LOTE
       if (item.categoria === 'LOTE' || item.unidad === 'LOTE') {
           return CommissionType.LOTE;

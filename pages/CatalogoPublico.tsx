@@ -37,7 +37,7 @@ export default function CatalogoPublico() {
   const { stock } = useStore();
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeFilter, setActiveFilter] = useState<'TODOS' | 'FARDO' | 'LOTE'>('TODOS');
+  const [activeFilter, setActiveFilter] = useState<'TODOS' | 'FARDO' | 'LOTE' | 'PACA GRANDE'>('TODOS');
   const [temporadaFilter, setTemporadaFilter] = useState<string>('TODOS');
   const [providerFilter, setProviderFilter] = useState<string>('TODOS');
   const [isPoliticasOpen, setIsPoliticasOpen] = useState(false);
@@ -207,6 +207,18 @@ export default function CatalogoPublico() {
               }`}
             >
               Lotes
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveFilter('PACA GRANDE')}
+              className={`whitespace-nowrap shrink-0 px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
+                activeFilter === 'PACA GRANDE'
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
+              }`}
+            >
+              Paca Grande
             </button>
           </div>
 

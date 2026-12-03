@@ -105,21 +105,31 @@ export default function Home() {
     let fardosNormales = 0;
     let promos = 0;
 
-    const effectiveCommissionValues = commissionValues || {
+    const effectiveCommissionValues: Record<string, number> = {
       [CommissionType.FARDO_NORMAL]: 3000,
       [CommissionType.FARDO_PROMO]: 1500,
       [CommissionType.MEDIO_FARDO]: 1500,
       [CommissionType.LOTE]: 1000,
       [CommissionType.MAYORISTA]: 1500,
+      [CommissionType.PACA_GRANDE]: 8000,
+      ...(commissionValues || {}),
     };
 
     userSales.forEach(s => {
       const processEntry = (tipo: CommissionType | undefined, qty: number, codigo: string, saleVariante?: string) => {
           let finalTipo = tipo;
-          const uppercaseCode = (codigo || '').toUpperCase();
+          const uppercaseCode = (codigo || '').trim().toUpperCase();
           const variantUpper = (saleVariante || '').toUpperCase();
+          const matchedStock = stock.find(item => (item.codigo || '').trim().toUpperCase() === uppercaseCode);
 
-          if (s.esMayorista || tipo === CommissionType.MAYORISTA) {
+          if (
+             tipo === CommissionType.PACA_GRANDE ||
+             variantUpper.includes('PACA GRANDE') ||
+             matchedStock?.categoria === 'PACA GRANDE' ||
+             matchedStock?.unidad === 'PACA GRANDE'
+          ) {
+             finalTipo = CommissionType.PACA_GRANDE;
+          } else if (s.esMayorista || tipo === CommissionType.MAYORISTA) {
              finalTipo = CommissionType.MAYORISTA;
           } else if (uppercaseCode.startsWith('L') || variantUpper.includes('LOTE')) {
              finalTipo = CommissionType.LOTE;
@@ -134,7 +144,7 @@ export default function Home() {
           const commValue = (effectiveCommissionValues[finalTipo as string] || 0) * qty;
           totalVal += commValue;
 
-          if (finalTipo === CommissionType.FARDO_NORMAL) {
+          if (finalTipo === CommissionType.FARDO_NORMAL || finalTipo === CommissionType.PACA_GRANDE) {
             fardosNormales += qty;
           } else {
             promos += qty;
@@ -175,7 +185,7 @@ export default function Home() {
       promos,
       totalAjustes
     };
-  }, [sales, adjustments, currentUser, userWeekRange]);
+  }, [sales, adjustments, currentUser, userWeekRange, stock, commissionValues]);
 
   const isPartnerUser = isLautaroOrFardolandia(currentUser?.nombre);
 

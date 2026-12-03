@@ -47,7 +47,7 @@ export default function Stock() {
   const [isAddingVale, setIsAddingVale] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [providerFilter, setProviderFilter] = useState('TODOS');
-  const [categoryFilter, setCategoryFilter] = useState<'TODOS' | 'FARDO' | 'LOTE' | 'NEGATIVO'>('TODOS');
+  const [categoryFilter, setCategoryFilter] = useState<'TODOS' | 'FARDO' | 'LOTE' | 'PACA GRANDE' | 'NEGATIVO'>('TODOS');
   const [temporadaFilter, setTemporadaFilter] = useState<string>('TODOS');
   const [stockQtyFilter, setStockQtyFilter] = useState<'TODOS' | 'CON_STOCK' | 'SIN_STOCK' | 'BAJO' | 'NEGATIVO'>('TODOS');
   const [isAdding, setIsAdding] = useState(false);
@@ -272,6 +272,20 @@ export default function Stock() {
         if (!line) continue;
         const [codigo, tipo, proveedor, costo, precio, stockCant, unidad] = line.split(',');
         if (codigo && tipo && !isNaN(Number(precio))) {
+          const parsedUnidadRaw = unidad?.trim().toUpperCase() || 'FARDO';
+          const parsedUnidad =
+            parsedUnidadRaw === 'PIEZA' ||
+            parsedUnidadRaw === 'MEDIO FARDO' ||
+            parsedUnidadRaw === 'LOTE' ||
+            parsedUnidadRaw === 'PACA GRANDE'
+              ? parsedUnidadRaw
+              : 'FARDO';
+          const parsedCategoria =
+            parsedUnidad === 'PACA GRANDE'
+              ? 'PACA GRANDE'
+              : parsedUnidad === 'LOTE'
+                ? 'LOTE'
+                : 'FARDO';
           items.push({
             codigo: codigo.trim().toUpperCase(),
             tipo: tipo.trim(),
@@ -279,7 +293,8 @@ export default function Stock() {
             precioCosto: Number(costo) || 0,
             precioSugerido: Number(precio),
             stockActual: Number(stockCant) || 1,
-            unidad: (unidad?.trim().toUpperCase() === 'PIEZA' ? 'PIEZA' : 'FARDO')
+            unidad: parsedUnidad,
+            categoria: parsedCategoria
           });
         }
       }
@@ -464,8 +479,8 @@ export default function Stock() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
             {/* Categorías */}
-            <div className="flex bg-slate-100 p-1.5 rounded-[28px] shadow-sm">
-              {(['TODOS', 'FARDO', 'LOTE', 'NEGATIVO'] as const).map((cat) => (
+            <div className="flex flex-wrap bg-slate-100 p-1.5 rounded-[28px] shadow-sm gap-1">
+              {(['TODOS', 'FARDO', 'LOTE', 'PACA GRANDE', 'NEGATIVO'] as const).map((cat) => (
                 <button
                   key={cat}
                   type="button"
@@ -480,7 +495,7 @@ export default function Stock() {
                     categoryFilter === cat ? 'bg-slate-900 text-white shadow-lg' : 'text-slate-500 hover:text-slate-900'
                   }`}
                 >
-                  {cat === 'TODOS' ? 'Todos' : cat === 'FARDO' ? 'Fardos' : cat === 'LOTE' ? 'Lotes' : '⚠️ Negativos'}
+                  {cat === 'TODOS' ? 'Todos' : cat === 'FARDO' ? 'Fardos' : cat === 'LOTE' ? 'Lotes' : cat === 'PACA GRANDE' ? 'Paca Grande' : '⚠️ Negativos'}
                 </button>
               ))}
             </div>
@@ -632,13 +647,13 @@ export default function Stock() {
               {filteredStock.map((item) => (
                 <tr key={`${item.id}-${item.codigo}`} className={`group hover:bg-slate-50 transition-colors ${item.stockActual < 3 && item.stockActual > 0 ? 'bg-red-50/30' : ''}`}>
                   <td className="px-8 py-6">
-                    <span className={`p-2 rounded-xl flex items-center justify-center w-10 h-10 ${item.categoria === 'LOTE' ? 'bg-amber-100 text-amber-600' : 'bg-slate-100 text-slate-600'}`} title={item.categoria || 'FARDO'}>
-                      {item.categoria === 'LOTE' ? <Boxes size={18} /> : <Layers size={18} />}
+                    <span className={`p-2 rounded-xl flex items-center justify-center w-10 h-10 ${item.categoria === 'PACA GRANDE' ? 'bg-purple-100 text-purple-700' : item.categoria === 'LOTE' ? 'bg-amber-100 text-amber-600' : 'bg-slate-100 text-slate-600'}`} title={item.categoria || 'FARDO'}>
+                      {item.categoria === 'PACA GRANDE' ? <Package size={18} /> : item.categoria === 'LOTE' ? <Boxes size={18} /> : <Layers size={18} />}
                     </span>
                   </td>
                   <td className="px-8 py-6">
                     <div className="flex flex-col">
-                      <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${item.unidad === 'FARDO' ? 'bg-indigo-100 text-indigo-700' : item.unidad === 'LOTE' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-700'}`}>
+                      <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest w-fit ${item.unidad === 'PACA GRANDE' ? 'bg-purple-100 text-purple-700' : item.unidad === 'FARDO' ? 'bg-indigo-100 text-indigo-700' : item.unidad === 'LOTE' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-700'}`}>
                         {item.unidad}
                       </span>
                       {item.peso && item.categoria === 'LOTE' && (
@@ -689,7 +704,7 @@ export default function Stock() {
                     <div className={`inline-flex flex-col items-center justify-center w-14 h-14 rounded-2xl ${item.stockActual > 3 ? 'bg-emerald-50 text-emerald-600' : item.stockActual > 0 ? 'bg-amber-50 text-amber-600 animate-pulse border border-amber-200' : 'bg-red-50 text-red-600'}`}>
                       <span className="text-xl font-black leading-none">{item.stockActual}</span>
                       <span className="text-[8px] font-black uppercase mt-1">
-                        {item.unidad === 'FARDO' ? 'Uds' : item.unidad === 'LOTE' ? 'Lotes' : 'Kgs'}
+                        {item.unidad === 'FARDO' ? 'Uds' : item.unidad === 'LOTE' ? 'Lotes' : item.unidad === 'PACA GRANDE' ? 'Pacas' : 'Kgs'}
                       </span>
                     </div>
                   </td>
@@ -746,23 +761,30 @@ export default function Stock() {
               <button onClick={() => setIsAdding(false)} className="p-4 hover:bg-white/10 rounded-full transition-colors"><X size={36} /></button>
             </div>
             <form onSubmit={handleSubmit} className="p-12 space-y-8 overflow-y-auto max-h-[70vh]">
-              <div className="grid grid-cols-2 gap-8">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div className="space-y-4">
                   <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-4 block">Categoría de Producto</label>
-                  <div className="flex bg-slate-100 p-2 rounded-[28px] shadow-inner">
+                  <div className="flex bg-slate-100 p-2 rounded-[28px] shadow-inner gap-1">
                     <button 
                       type="button"
                       onClick={() => setNewBale({...newBale, categoria: 'FARDO', unidad: 'FARDO'})}
-                      className={`flex-1 flex items-center justify-center gap-3 py-5 rounded-[22px] font-black text-xs uppercase tracking-widest transition-all ${newBale.categoria === 'FARDO' ? 'bg-slate-900 text-white shadow-xl' : 'text-slate-500 hover:text-slate-900'}`}
+                      className={`flex-1 flex items-center justify-center gap-2 py-4 px-2 rounded-[22px] font-black text-[11px] uppercase tracking-wider transition-all ${newBale.categoria === 'FARDO' ? 'bg-slate-900 text-white shadow-xl' : 'text-slate-500 hover:text-slate-900'}`}
                     >
-                      <Layers size={20} /> Fardo
+                      <Layers size={18} /> Fardo
                     </button>
                     <button 
                       type="button"
                       onClick={() => setNewBale({...newBale, categoria: 'LOTE', unidad: 'LOTE'})}
-                      className={`flex-1 flex items-center justify-center gap-3 py-5 rounded-[22px] font-black text-xs uppercase tracking-widest transition-all ${newBale.categoria === 'LOTE' ? 'bg-amber-500 text-white shadow-xl' : 'text-slate-500 hover:text-slate-900'}`}
+                      className={`flex-1 flex items-center justify-center gap-2 py-4 px-2 rounded-[22px] font-black text-[11px] uppercase tracking-wider transition-all ${newBale.categoria === 'LOTE' ? 'bg-amber-500 text-white shadow-xl' : 'text-slate-500 hover:text-slate-900'}`}
                     >
-                      <Boxes size={20} /> Lote
+                      <Boxes size={18} /> Lote
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => setNewBale({...newBale, categoria: 'PACA GRANDE', unidad: 'PACA GRANDE'})}
+                      className={`flex-1 flex items-center justify-center gap-2 py-4 px-2 rounded-[22px] font-black text-[11px] uppercase tracking-wider transition-all whitespace-nowrap ${newBale.categoria === 'PACA GRANDE' ? 'bg-purple-600 text-white shadow-xl' : 'text-slate-500 hover:text-slate-900'}`}
+                    >
+                      <Package size={18} /> Paca Grande
                     </button>
                   </div>
                 </div>
@@ -777,6 +799,7 @@ export default function Stock() {
                     <option value="FARDO">FARDO</option>
                     <option value="MEDIO FARDO">MEDIO FARDO</option>
                     <option value="LOTE">LOTE</option>
+                    <option value="PACA GRANDE">PACA GRANDE</option>
                     <option value="PIEZA">PIEZA</option>
                   </select>
                 </div>
@@ -1051,23 +1074,30 @@ export default function Stock() {
             </div>
             <form onSubmit={handleUpdate} className="p-8 sm:p-10 space-y-6 overflow-y-auto max-h-[75vh]">
               
-              <div className="grid grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-3">
                   <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-4 block">Categoría de Producto</label>
-                  <div className="flex bg-slate-100 p-1.5 rounded-[24px] shadow-inner">
+                  <div className="flex bg-slate-100 p-1.5 rounded-[24px] shadow-inner gap-1">
                     <button 
                       type="button"
                       onClick={() => setEditingItem({...editingItem, categoria: 'FARDO'})}
-                      className={`flex-1 flex items-center justify-center gap-2 py-4 rounded-[18px] font-black text-xs uppercase tracking-widest transition-all ${editingItem.categoria === 'FARDO' ? 'bg-slate-900 text-white shadow-xl' : 'text-slate-500'}`}
+                      className={`flex-1 flex items-center justify-center gap-1.5 py-4 px-2 rounded-[18px] font-black text-[11px] uppercase tracking-wider transition-all ${(editingItem.categoria || (editingItem.unidad === 'LOTE' ? 'LOTE' : editingItem.unidad === 'PACA GRANDE' ? 'PACA GRANDE' : 'FARDO')) === 'FARDO' ? 'bg-slate-900 text-white shadow-xl' : 'text-slate-500'}`}
                     >
-                      <Layers size={18} /> Fardo
+                      <Layers size={16} /> Fardo
                     </button>
                     <button 
                       type="button"
                       onClick={() => setEditingItem({...editingItem, categoria: 'LOTE'})}
-                      className={`flex-1 flex items-center justify-center gap-2 py-4 rounded-[18px] font-black text-xs uppercase tracking-widest transition-all ${(editingItem.categoria || (editingItem as any).unidad === 'LOTE' ? 'LOTE' : 'FARDO') === 'LOTE' ? 'bg-amber-500 text-white shadow-xl' : 'text-slate-500'}`}
+                      className={`flex-1 flex items-center justify-center gap-1.5 py-4 px-2 rounded-[18px] font-black text-[11px] uppercase tracking-wider transition-all ${(editingItem.categoria || (editingItem.unidad === 'LOTE' ? 'LOTE' : editingItem.unidad === 'PACA GRANDE' ? 'PACA GRANDE' : 'FARDO')) === 'LOTE' ? 'bg-amber-500 text-white shadow-xl' : 'text-slate-500'}`}
                     >
-                      <Boxes size={18} /> Lote
+                      <Boxes size={16} /> Lote
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => setEditingItem({...editingItem, categoria: 'PACA GRANDE', unidad: 'PACA GRANDE'})}
+                      className={`flex-1 flex items-center justify-center gap-1.5 py-4 px-2 rounded-[18px] font-black text-[11px] uppercase tracking-wider transition-all whitespace-nowrap ${(editingItem.categoria || (editingItem.unidad === 'LOTE' ? 'LOTE' : editingItem.unidad === 'PACA GRANDE' ? 'PACA GRANDE' : 'FARDO')) === 'PACA GRANDE' ? 'bg-purple-600 text-white shadow-xl' : 'text-slate-500'}`}
+                    >
+                      <Package size={16} /> Paca Grande
                     </button>
                   </div>
                 </div>
@@ -1082,6 +1112,7 @@ export default function Stock() {
                     <option value="FARDO">FARDO</option>
                     <option value="MEDIO FARDO">MEDIO FARDO</option>
                     <option value="LOTE">LOTE</option>
+                    <option value="PACA GRANDE">PACA GRANDE</option>
                     <option value="PIEZA">PIEZA</option>
                   </select>
                 </div>

@@ -66,6 +66,7 @@ const DEFAULT_COMMISSION_VALUES: Record<string, number> = {
   [CommissionType.MEDIO_FARDO]: 1500,
   [CommissionType.LOTE]: 1000,
   [CommissionType.MAYORISTA]: 1500,
+  [CommissionType.PACA_GRANDE]: 8000,
 };
 
 type ActiveTab = 'liquidaciones' | 'asistencia' | 'adelantos' | 'prestamos' | 'descuentos' | 'extras' | 'tiktok' | 'personal' | 'historial';
@@ -115,7 +116,10 @@ export default function Sueldos() {
     stock
   } = useStore();
 
-  const effectiveCommissionValues = commissionValues || DEFAULT_COMMISSION_VALUES;
+  const effectiveCommissionValues = useMemo(
+    () => ({ ...DEFAULT_COMMISSION_VALUES, ...(commissionValues || {}) }),
+    [commissionValues]
+  );
 
   // Navigation & State
   const [activeTab, setActiveTab] = useState<ActiveTab>('liquidaciones');
@@ -280,10 +284,18 @@ export default function Sueldos() {
         saleVariante?: string
       ) => {
         let finalTipo = tipo;
-        const uppercaseCode = (codigo || '').toUpperCase();
+        const uppercaseCode = (codigo || '').trim().toUpperCase();
         const variantUpper = (saleVariante || '').toUpperCase();
+        const matchedStock = stock.find(item => (item.codigo || '').trim().toUpperCase() === uppercaseCode);
 
-        if (s.esMayorista || tipo === CommissionType.MAYORISTA) {
+        if (
+          tipo === CommissionType.PACA_GRANDE ||
+          variantUpper.includes('PACA GRANDE') ||
+          matchedStock?.categoria === 'PACA GRANDE' ||
+          matchedStock?.unidad === 'PACA GRANDE'
+        ) {
+          finalTipo = CommissionType.PACA_GRANDE;
+        } else if (s.esMayorista || tipo === CommissionType.MAYORISTA) {
           finalTipo = CommissionType.MAYORISTA;
         } else if (uppercaseCode.startsWith('L') || variantUpper.includes('LOTE')) {
           finalTipo = CommissionType.LOTE;
@@ -333,7 +345,7 @@ export default function Sueldos() {
     });
 
     return report;
-  }, [weeklySales, effectiveCommissionValues]);
+  }, [weeklySales, stock, effectiveCommissionValues]);
 
   // ----------------------------------------------------
   // WEEKLY SALARY ADVANCES (Adelantos)
