@@ -35,6 +35,7 @@ import {
   TrendingUp,
   RotateCcw
 } from 'lucide-react';
+import { localStaffPilot } from '../firebase';
 import { useStore } from '../store/GlobalContext';
 import { StaffRole, CommissionType } from '../types';
 import { VendedoraShippingTracker } from '../components/VendedoraShippingTracker';
@@ -43,7 +44,7 @@ import { isLautaroOrFardolandia, FARDOLANDIA_LOGO_URL } from '../utils/partnerUt
 const LOGO_URL = "https://i.ibb.co/qMyZQHYg/logo-sin-fondo-1.png";
 
 export default function Home() {
-  const { staff, stock, currentUser, login, playSound, settings, updateSettings, syncWithCloud, isSyncing, sales, adjustments, commissionValues, updateSale, revertDispatchToPending } = useStore();
+  const { staff, stock, currentUser, login, loginPilot, playSound, settings, updateSettings, syncWithCloud, isSyncing, sales, adjustments, commissionValues, updateSale, revertDispatchToPending } = useStore();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [loginForm, setLoginForm] = useState({ user: '', pin: '' });
@@ -229,10 +230,7 @@ export default function Home() {
   // Estado para vincular URL desde el inicio
   const [setupUrl, setSetupUrl] = useState('');
 
-  const allAvailableUsers = [
-    { id: 'master', nombre: 'ADMINISTRADOR MAESTRO', rol: StaffRole.ADMIN, pin: '2024' },
-    ...staff.filter(u => u.activo && u.tieneAccesoSistema !== false && !u.soloNomina)
-  ];
+  const allAvailableUsers = staff.filter(u => u.activo && u.tieneAccesoSistema !== false && !u.soloNomina);
 
   const handleManualSync = async () => {
       playSound('click');
@@ -264,11 +262,23 @@ export default function Home() {
     }, 1000);
   };
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(false);
     playSound('click');
+
+    if (localStaffPilot) {
+      try {
+        await loginPilot(loginForm.user.trim(), loginForm.pin);
+      } catch {
+        setError(true);
+      } finally {
+        setLoginForm(form => ({ ...form, pin: '' }));
+        setLoading(false);
+      }
+      return;
+    }
 
     setTimeout(() => {
       const u = allAvailableUsers.find(u => u.nombre === loginForm.user);
@@ -400,18 +410,24 @@ export default function Home() {
 
           <div className="w-full max-w-md bg-white/10 backdrop-blur-3xl p-10 rounded-[56px] shadow-2xl border border-white/20">
                 <form onSubmit={handleLogin} className="space-y-6">
-                  {staff.length === 0 && (
+                  {!localStaffPilot && staff.length === 0 && (
                     <div className="space-y-3">
                         <div className="p-4 bg-emerald-500/20 border border-emerald-500/30 rounded-3xl text-center">
                             <p className="text-emerald-400 text-[10px] font-black uppercase tracking-widest mb-1">Firebase Activo</p>
-                            <p className="text-white/70 text-xs font-medium">Ingresa con el Administrador Maestro para comenzar a configurar el sistema.</p>
+                            <p className="text-white/70 text-xs font-medium">No hay perfiles disponibles. Solicita acceso al administrador de MDF.</p>
                         </div>
                     </div>
                   )}
 
                   <div className="space-y-2">
-                    <label className="text-[10px] font-black text-white/50 uppercase tracking-[0.2em] ml-6">PERFIL PROFESIONAL</label>
-                    <select 
+                    <label className="text-[10px] font-black text-white/50 uppercase tracking-[0.2em] ml-6" htmlFor="mdf-login-user">
+                      {localStaffPilot ? 'Correo de prueba' : 'Perfil profesional'}
+                    </label>
+                    {localStaffPilot ? (
+                      <input id="mdf-login-user" className="w-full px-8 py-5 rounded-[28px] text-slate-900" required type="email"
+                        autoComplete="username" value={loginForm.user}
+                        onChange={e => setLoginForm({ ...loginForm, user: e.target.value })} />
+                    ) : <select id="mdf-login-user"
                       required
                       className="w-full px-8 py-5 bg-white border-none rounded-[28px] font-black text-slate-900 focus:ring-4 focus:ring-emerald-400/50 outline-none appearance-none transition-all shadow-xl"
                       value={loginForm.user}
@@ -421,16 +437,18 @@ export default function Home() {
                       {allAvailableUsers.map(u => (
                         <option key={u.id} value={u.nombre}>{u.nombre} ({u.rol})</option>
                       ))}
-                    </select>
+                    </select>}
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-[10px] font-black text-white/50 uppercase tracking-[0.2em] ml-6">PIN DE SEGURIDAD</label>
+                    <label className="text-[10px] font-black text-white/50 uppercase tracking-[0.2em] ml-6" htmlFor="mdf-login-secret">{localStaffPilot ? 'Contraseña de prueba' : 'PIN de seguridad'}</label>
                     <input 
                       required
                       type="password"
                       placeholder="••••"
-                      maxLength={4}
+                      id="mdf-login-secret"
+                      autoComplete="current-password"
+                      maxLength={localStaffPilot ? undefined : 4}
                       className="w-full px-8 py-5 bg-white border-none rounded-[28px] text-center text-4xl font-black tracking-[0.5em] text-slate-900 focus:ring-4 focus:ring-emerald-400/50 outline-none transition-all shadow-xl"
                       value={loginForm.pin}
                       onChange={(e) => setLoginForm({...loginForm, pin: e.target.value})}
@@ -439,7 +457,7 @@ export default function Home() {
 
                   {error && (
                     <div className="p-4 bg-red-600/90 text-white rounded-[24px] text-[10px] font-black text-center flex items-center justify-center gap-3 animate-shake">
-                      <Lock size={14} /> PIN INCORRECTO
+                      <Lock size={14} /> {localStaffPilot ? 'Cuenta o contraseña sin acceso al piloto' : 'PIN incorrecto'}
                     </div>
                   )}
 

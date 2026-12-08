@@ -1,0 +1,72 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+    function identity() {
+      return get(/databases/$(database)/documents/pilot_staff_identity/$(request.auth.uid)).data;
+    }
+    function hasRole(roles) {
+      return signedIn() && identity().enabled == true && identity().rol in roles;
+    }
+    function canSell() {
+      return hasRole(['Administrador', 'Vendedor']);
+    }
+    function admin() {
+      return hasRole(['Administrador']);
+    }
+    function salePath(id) {
+      return /databases/$(database)/documents/sales/$(id);
+    }
+    function isLinkedStockDecrease(code) {
+      let next = request.resource.data;
+      let id = next.pilotLastSaleId;
+      let sale = getAfter(salePath(id)).data;
+      return next.diff(resource.data).affectedKeys().hasOnly(['stockActual', 'pilotLastSaleId'])
+        && id is string
+        && !exists(salePath(id))
+        && sale.pilotStaffUid == request.auth.uid
+        && next.stockActual is int && next.stockActual >= 0
+        && next.stockActual < resource.data.stockActual
+        && sale.pilotStockQuantities[code] == resource.data.stockActual - next.stockActual;
+    }
+    match /pilot_staff_identity/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+    }
+    match /catalog_public/{code} {
+      allow read: if true;
+    }
+    match /stock/{code} {
+      allow read: if canSell() || hasRole(['Jefe de Bodega', 'Encargado de Despacho']);
+      allow create, delete: if admin();
+      allow update: if admin() || (canSell() && isLinkedStockDecrease(code));
+    }
+    match /sales/{id} {
+      allow read: if canSell() || hasRole(['Jefe de Bodega', 'Encargado de Despacho', 'Post-Venta']);
+      allow create: if canSell() && request.resource.data.pilotStaffUid == request.auth.uid;
+      allow update, delete: if admin();
+    }
+    match /sale_numbers/{number} {
+      allow get: if canSell();
+      allow create: if canSell() &&
+        getAfter(salePath(request.resource.data.saleId)).data.pilotStaffUid == request.auth.uid &&
+        string(getAfter(salePath(request.resource.data.saleId)).data.numeroVenta) == number;
+    }
+    match /config/sales_counter {
+      allow get: if canSell();
+      allow create: if canSell() && request.resource.data.lastSaleNumber is int;
+      allow update: if canSell()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSaleNumber', 'updatedAt'])
+        && request.resource.data.lastSaleNumber is int
+        && request.resource.data.lastSaleNumber > resource.data.lastSaleNumber;
+    }
+    match /config/{key} {
+      allow read: if canSell() && key in ['carriers', 'app_values'];
+    }
+    match /{collection}/{id} {
+      allow read: if canSell() &&
+        collection in ['staff', 'customers', 'adjustments', 'label_prints', 'deleted_sales'];
+    }
+  }
+}

@@ -2,9 +2,9 @@ import React, { createContext, useContext, useState, useEffect, ReactNode, useCa
 import { Sale, StockItem, SaleStatus, SaleType, StaffMember, StaffRole, Purchase, PurchaseType, Abono, DispatchType, DispatchStatus, CommissionAdjustment, Customer, Coupon, Cheque, ProductionRecord, CommissionType, COMMISSION_VALUES, StockHistoryEvent, Incident, IncidentStatus, IncidentPriority, IncidentHistoryEvent, IncidentComment, IncidentAttachment, UsaPurchase, UsaAbono, UsaContainerStatus, SalaryAdvance, SalaryDeduction, EmployeeLoan, LoanPayment, WorkExtra, ExtraWorkType, WeeklyPayrollRecord, SaleReturn, WeeklyAttendance, DayAttendance, TikTokLiveRecord, ValeEntrada, ValeEntradaItem, LabelPrintLog, LabelPrintProduct, DeletedSaleRecord } from '../types';
 import { normalizeDateToISO } from '../utils/salesBackup';
 import { DEFAULT_CARRIERS, suggestCarrierForSale } from '../utils/carrierUtils';
-import { db, storage, auth } from '../firebase';
-import { signInAnonymously } from 'firebase/auth';
-import { collection, doc, setDoc, deleteDoc, onSnapshot, writeBatch, getDocs, addDoc, query, where, orderBy, increment, runTransaction } from 'firebase/firestore';
+import { db, storage, auth, localStaffPilot } from '../firebase';
+import { onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { collection, doc, setDoc, deleteDoc, onSnapshot, writeBatch, getDoc, getDocs, addDoc, query, where, orderBy, increment, runTransaction } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 
 const cleanUndefined = (obj: any): any => {
@@ -434,6 +434,7 @@ interface StoreContextType {
   playSound: (type: 'click' | 'success' | 'transition') => void;
   login: (nombre: string, rol: StaffRole) => void;
   logout: () => void;
+  loginPilot: (email: string, password: string) => Promise<void>;
   sales: Sale[];
   stock: StockItem[];
   staff: StaffMember[];
@@ -867,9 +868,41 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
   };
 
   const [currentUser, setCurrentUser] = useState<{ nombre: string; rol: StaffRole } | null>(() => {
+    if (localStaffPilot) return null;
     const saved = safeSessionStorage.getItem('mdf_session');
     return saved ? JSON.parse(saved) : null;
   });
+
+  useEffect(() => {
+    if (!localStaffPilot) return;
+    return onAuthStateChanged(auth, async account => {
+      setCurrentUser(null);
+      if (!account || account.isAnonymous) return;
+      try {
+        const profile = (await getDoc(doc(db, 'pilot_staff_identity', account.uid))).data();
+        if (auth.currentUser?.uid !== account.uid) return;
+        if (profile?.enabled === true && typeof profile.nombre === 'string' &&
+            Object.values(StaffRole).includes(profile.rol as StaffRole)) {
+          setCurrentUser({ nombre: profile.nombre, rol: profile.rol });
+        } else {
+          await signOut(auth);
+        }
+      } catch (error) {
+        console.error('No se pudo validar el perfil del piloto:', error);
+        if (auth.currentUser?.uid === account.uid) await signOut(auth);
+      }
+    });
+  }, []);
+
+  const loginPilot = async (email: string, password: string) => {
+    if (!localStaffPilot) throw new Error('Piloto local desactivado');
+    const { user } = await signInWithEmailAndPassword(auth, email, password);
+    const profile = (await getDoc(doc(db, 'pilot_staff_identity', user.uid))).data();
+    if (profile?.enabled !== true || !Object.values(StaffRole).includes(profile.rol as StaffRole)) {
+      await signOut(auth);
+      throw new Error('Perfil operativo no autorizado');
+    }
+  };
 
   const detectPublicCatalogRoute = () => {
     if (typeof window === 'undefined') return false;
@@ -949,7 +982,7 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
 
     const initFirebase = async () => {
       try {
-        if (!auth.currentUser) {
+        if (!localStaffPilot && !auth.currentUser) {
           await signInAnonymously(auth);
         }
       } catch (error: any) {
@@ -963,7 +996,7 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
       // CERO lecturas de ventas, clientes, sueldos, proveedores ni colecciones internas.
       if (!currentUser && isPublicCatalogRoute) {
         try {
-          const CACHE_KEY = 'mdf_public_stock_cache_v1';
+          const CACHE_KEY = localStaffPilot ? 'mdf_pilot_public_stock' : 'mdf_public_stock_cache_v1';
           const CACHE_TTL_MS = 3 * 60 * 1000;
           const cachedRaw = safeLocalStorage.getItem(CACHE_KEY);
           if (cachedRaw) {
@@ -975,7 +1008,7 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
               }
             } catch {}
           }
-          const stockSnap = await getDocs(query(collection(db, 'stock'), where('stockActual', '>', 0)));
+          const stockSnap = await getDocs(query(collection(db, localStaffPilot ? 'catalog_public' : 'stock'), where('stockActual', '>', 0)));
           if (isCancelled) return;
           const availableItems = stockSnap.docs.map(d => d.data() as StockItem);
           setStock(availableItems);
@@ -989,6 +1022,7 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
       // CASO 2: Pantalla de inicio de sesión (aún sin usuario autenticado)
       // Solo lee la colección liviana `staff` (~20 registros) para permitir el login.
       if (!currentUser) {
+        if (localStaffPilot) return;
         try {
           unsubs.push(
             onSnapshot(collection(db, 'staff'), (snap) => {
@@ -1215,6 +1249,7 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
   }, [commissionValues, pagoReenfardado]);
 
   const login = (nombre: string, rol: StaffRole) => {
+    if (localStaffPilot) return;
     const user = { nombre, rol };
     setCurrentUser(user);
     safeSessionStorage.setItem('mdf_session', JSON.stringify(user));
@@ -1223,6 +1258,7 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
   };
 
   const logout = () => {
+    if (localStaffPilot) void signOut(auth).catch(console.error);
     setCurrentUser(null);
     safeSessionStorage.removeItem('mdf_session');
     playSound('click');
@@ -1331,6 +1367,10 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
           if (qty <= 0) continue;
           const stockRef = doc(db, 'stock', code);
           const stockSnap = await transaction.get(stockRef);
+          if (localStaffPilot && (!stockSnap.exists() || !Number.isSafeInteger(qty) ||
+              !Number.isSafeInteger(stockSnap.data()?.stockActual) || stockSnap.data()!.stockActual < qty)) {
+            throw new Error(`Stock insuficiente o inválido para ${code}`);
+          }
           if (stockSnap.exists()) {
             existingStockRefs.push({ ref: stockRef, qty });
           }
@@ -1376,11 +1416,16 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
           updatedAt: now.toISOString()
         }, { merge: true });
 
-        transaction.set(newSaleRef, cleanSale);
+        const pilotSaleMetadata = localStaffPilot ? {
+          pilotStaffUid: auth.currentUser?.uid ?? '',
+          pilotStockQuantities: Object.fromEntries(existingStockRefs.map(({ ref, qty }) => [ref.id, qty])),
+        } : {};
+        transaction.set(newSaleRef, { ...cleanSale, ...pilotSaleMetadata });
 
         for (const { ref: stockRef, qty } of existingStockRefs) {
           transaction.update(stockRef, {
-            stockActual: increment(-qty)
+            stockActual: increment(-qty),
+            ...(localStaffPilot ? { pilotLastSaleId: newSaleRef.id } : {}),
           });
         }
 
@@ -3893,7 +3938,7 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
 
   return (
     <StoreContext.Provider value={{
-      currentUser, login, logout, settings, updateSettings, playSound,
+      currentUser, login, logout, loginPilot, settings, updateSettings, playSound,
       sales, stock, staff, customers, purchases, carriers, adjustments, coupons, addSale, reassignDuplicateSaleNumber, updateSale, markAsSent, revertDispatchToPending, setSaleDispatchStatus, markDepartureNotificationAsSent, triggerDispatchWebhook, testDispatchWebhook, updateDispatchStatus, updateDispatchItems, assignCarrier, assignAgency, autoAssignPendingCarriers, refreshSales, addCarrier, removeCarrier, addAdjustment, removeAdjustment, addCoupon, redeemCoupon, redeemCouponByCode, deleteCoupon, cheques, addCheque, markChequeAsPaid, deleteCheque, clearAllSales, clearAllStock,
       incidents, addIncident, updateIncident, addIncidentHistoryEvent, addIncidentComment, addIncidentAttachment, deleteIncident,
       addStockItem, updateStockItem, togglePromocion, removeStockItem, bulkAddStock, fixDuplicateStock, fixDuplicateStockByName, purgeUnusedStock, resetToMasterStock, addStaff, updateStaff, removeStaff, addCustomer, updateCustomer, removeCustomer, deleteSale, deleteAllSales,

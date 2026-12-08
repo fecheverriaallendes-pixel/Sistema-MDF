@@ -1,7 +1,8 @@
+/// <reference types="vite/client" />
 import { initializeApp } from 'firebase/app';
-import { getFirestore } from 'firebase/firestore';
-import { getAuth } from 'firebase/auth';
-import { getStorage } from 'firebase/storage';
+import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
+import { connectAuthEmulator, getAuth } from 'firebase/auth';
+import { connectStorageEmulator, getStorage } from 'firebase/storage';
 import firebaseConfig from './firebase-applet-config.json';
 
 // Limpiar claves antiguas/pesadas de localStorage que pueden saturar la cuota de 5MB del navegador
@@ -31,8 +32,21 @@ if (typeof window !== 'undefined' && window.localStorage) {
   } catch {}
 }
 
-const app = initializeApp(firebaseConfig);
+export const localStaffPilot = import.meta.env.DEV && import.meta.env.VITE_MDF_LOCAL_STAFF_PILOT === '1';
+const pilotProject = 'demo-mdf-staging';
+const app = initializeApp(localStaffPilot ? {
+  projectId: pilotProject,
+  apiKey: 'demo-mdf-staging',
+  authDomain: 'localhost',
+  storageBucket: pilotProject + '.appspot.com',
+} : firebaseConfig);
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = getFirestore(app, localStaffPilot ? '(default)' : firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
+
+if (localStaffPilot) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectStorageEmulator(storage, '127.0.0.1', 9199);
+}
