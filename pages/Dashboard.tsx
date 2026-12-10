@@ -923,6 +923,7 @@ export default function Dashboard() {
         title={`Reporte ${reportState.type === 'weekly' ? 'Semanal' : reportState.type === 'monthly' ? 'Mensual' : 'Histórico (Personalizado)'}`}
         sales={reportState.sales}
         stats={stats}
+        stock={stock}
       />
     </div>
   );

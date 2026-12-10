@@ -15,6 +15,7 @@ import { getTotalBultos, generateIndividualLabels } from '../utils/labelUtils';
 import { isLautaroOrFardolandia } from '../utils/partnerUtils';
 import { matchesCarrierSearch } from '../utils/carrierUtils';
 import { getPendingSalesForClient } from '../utils/clientPendingSales';
+import { resolveCommissionForSaleEntry } from '../utils/commissionUtils';
 
 function parseLocalDate(dateStr: string): Date {
   if (!dateStr) return new Date();
@@ -550,6 +551,49 @@ export default function Ventas() {
                             ? sale.items?.map(i => i.codigoFardo).join(', ') 
                             : (sale.variante || 'Pendiente Clasificar')}
                         </span>
+                        {(() => {
+                          if (sale.items && sale.items.length > 0) {
+                            const hasAutoPromo = sale.items.some(it => {
+                              const r = resolveCommissionForSaleEntry({
+                                codigo: it.codigoFardo,
+                                requested: it.tipoComision,
+                                esMayorista: Boolean(sale.esMayorista || it.esMayorista),
+                                valorUnitario: it.valorUnitario,
+                                total: it.valorUnitario * it.cantidad,
+                                cantidad: it.cantidad,
+                                precioStockReferencia: it.precioStockReferencia,
+                                fecha: sale.fecha,
+                                stock
+                              });
+                              return r.isAutoPromoByPrice || it.esPromoPorPrecio;
+                            });
+                            const hasPromo = hasAutoPromo || sale.items.some(it => it.tipoComision === CommissionType.FARDO_PROMO);
+                            if (!hasPromo) return null;
+                            return (
+                              <span className="ml-7 mt-1 inline-block w-fit px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[9px] font-black uppercase">
+                                {hasAutoPromo ? 'Promoción Auto (< Stock)' : 'Promoción'}
+                              </span>
+                            );
+                          }
+                          const r = resolveCommissionForSaleEntry({
+                            codigo: sale.codigoFardo,
+                            requested: sale.tipoComision,
+                            variante: sale.variante,
+                            esMayorista: Boolean(sale.esMayorista),
+                            valorUnitario: sale.valorUnitario,
+                            total: sale.total,
+                            cantidad: sale.cantidad || 1,
+                            precioStockReferencia: sale.precioStockReferencia,
+                            fecha: sale.fecha,
+                            stock
+                          });
+                          if (r.tipoComision !== CommissionType.FARDO_PROMO) return null;
+                          return (
+                            <span className="ml-7 mt-1 inline-block w-fit px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[9px] font-black uppercase">
+                              {r.isAutoPromoByPrice || sale.esPromoPorPrecio ? 'Promoción Auto (< Stock)' : 'Promoción'}
+                            </span>
+                          );
+                        })()}
                       </div>
                     </td>
                     <td className="px-6 py-6 text-right font-black text-slate-900 text-2xl tracking-tighter">
@@ -865,10 +909,27 @@ export default function Ventas() {
                     value={editingSale.variante} 
                     onChange={(e) => {
                       const newVar = e.target.value;
+                      const preservedRequested =
+                        editingSale.tipoComision === CommissionType.FARDO_PROMO && !editingSale.esPromoPorPrecio
+                          ? CommissionType.FARDO_PROMO
+                          : undefined;
+                      const resolved = resolveCommissionForSaleEntry({
+                        codigo: editingSale.codigoFardo,
+                        requested: preservedRequested,
+                        variante: newVar,
+                        esMayorista: Boolean(editingSale.esMayorista),
+                        valorUnitario: editingSale.valorUnitario,
+                        total: editingSale.total,
+                        cantidad: editingSale.cantidad || 1,
+                        precioStockReferencia: editingSale.precioStockReferencia,
+                        fecha: editingSale.fecha,
+                        stock
+                      });
                       setEditingSale({
                         ...editingSale,
                         variante: newVar,
-                        tipoComision: newVar === 'PACA GRANDE' ? CommissionType.PACA_GRANDE : editingSale.tipoComision
+                        tipoComision: resolved.tipoComision,
+                        esPromoPorPrecio: resolved.isAutoPromoByPrice
                       });
                     }}
                   >

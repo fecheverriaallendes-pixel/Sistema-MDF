@@ -19,7 +19,7 @@ import {
 import { useStore } from '../store/GlobalContext';
 import { CommissionType, Sale, CommissionAdjustment } from '../types';
 import { isLautaroOrFardolandia } from '../utils/partnerUtils';
-import { shouldApplyBlackFridayPromoCommission } from '../utils/blackFridayOffers';
+import { resolveCommissionForSaleEntry } from '../utils/commissionUtils';
 
 const DEFAULT_COMMISSION_VALUES: Record<string, number> = {
   [CommissionType.FARDO_NORMAL]: 3000,
@@ -151,6 +151,7 @@ export default function Comisiones() {
           saleNumber: number;
           source: string;
           esManual: boolean;
+          esPromoPorPrecio?: boolean;
       }[],
       adjustments: CommissionAdjustment[]
     }> = {};
@@ -169,35 +170,32 @@ export default function Comisiones() {
       }
 
       // Helper function to process a single commissionable entry
-      const processEntry = (tipo: CommissionType | undefined, qty: number, codigo: string, esManual: boolean = false, saleVariante?: string) => {
-          let finalTipo = tipo;
-          
-          const uppercaseCode = (codigo || '').trim().toUpperCase();
-          const variantUpper = (saleVariante || '').toUpperCase();
-          const matchedStock = stock.find(item => (item.codigo || '').trim().toUpperCase() === uppercaseCode);
-
-          // Force correct type if detection is certain, regardless of saved tipoComision
-          if (
-             tipo === CommissionType.PACA_GRANDE ||
-             variantUpper.includes('PACA GRANDE') ||
-             matchedStock?.categoria === 'PACA GRANDE' ||
-             matchedStock?.unidad === 'PACA GRANDE'
-          ) {
-             finalTipo = CommissionType.PACA_GRANDE;
-          } else if (s.esMayorista || tipo === CommissionType.MAYORISTA) {
-             finalTipo = CommissionType.MAYORISTA;
-          } else if (uppercaseCode.startsWith('L') || variantUpper.includes('LOTE')) {
-             finalTipo = CommissionType.LOTE;
-          } else if (variantUpper.includes('MEDIO')) {
-             finalTipo = CommissionType.MEDIO_FARDO;
-          } else if (shouldApplyBlackFridayPromoCommission(uppercaseCode, s.fecha)) {
-             finalTipo = CommissionType.FARDO_PROMO;
-          }
-          
-          // Fallback detection for older or manually entered sales if still null
-          if (!finalTipo) {
-             finalTipo = CommissionType.FARDO_NORMAL;
-          }
+      const processEntry = (
+        tipo: CommissionType | undefined,
+        qty: number,
+        codigo: string,
+        esManual: boolean = false,
+        saleVariante?: string,
+        valorUnitario?: number,
+        total?: number,
+        precioStockReferencia?: number,
+        itemEsMayorista?: boolean,
+        itemEsPromoPorPrecio?: boolean
+      ) => {
+          const resolved = resolveCommissionForSaleEntry({
+            codigo,
+            requested: tipo,
+            variante: saleVariante,
+            esMayorista: Boolean(s.esMayorista || itemEsMayorista),
+            valorUnitario,
+            total,
+            cantidad: qty,
+            precioStockReferencia,
+            fecha: s.fecha,
+            stock,
+            checkStockPromoFlag: false
+          });
+          const finalTipo = resolved.tipoComision;
 
           const commValue = (effectiveCommissionValues[finalTipo as string] || 0) * qty;
           
@@ -222,18 +220,41 @@ export default function Comisiones() {
               codigo: codigo,
               saleNumber: s.numeroVenta,
               source: s.tipoVenta,
-              esManual: esManual
+              esManual: esManual,
+              esPromoPorPrecio: Boolean(itemEsPromoPorPrecio || resolved.isAutoPromoByPrice)
           });
       };
 
       if (s.items && s.items.length > 0) {
           // Multi-item sale (Nota de Venta)
           s.items.forEach(item => {
-              processEntry(item.tipoComision, item.cantidad, item.codigoFardo, item.esManual || false, s.variante);
+              processEntry(
+                item.tipoComision,
+                item.cantidad,
+                item.codigoFardo,
+                item.esManual || false,
+                s.variante,
+                item.valorUnitario,
+                item.valorUnitario * item.cantidad,
+                item.precioStockReferencia,
+                item.esMayorista,
+                item.esPromoPorPrecio
+              );
           });
       } else {
           // Individual sale
-          processEntry(s.tipoComision, s.cantidad || 1, s.codigoFardo || '', s.esManual || false, s.variante);
+          processEntry(
+            s.tipoComision,
+            s.cantidad || 1,
+            s.codigoFardo || '',
+            s.esManual || false,
+            s.variante,
+            s.valorUnitario,
+            s.total,
+            s.precioStockReferencia,
+            s.esMayorista,
+            s.esPromoPorPrecio
+          );
       }
     });
 
@@ -477,6 +498,11 @@ export default function Comisiones() {
                                {entry.tipo === CommissionType.MAYORISTA && (
                                  <span className="px-2 py-0.5 bg-purple-100 text-purple-700 text-[8px] font-black rounded-md uppercase tracking-tighter">Mayorista</span>
                                )}
+                               {entry.tipo === CommissionType.FARDO_PROMO && (
+                                 <span className="px-2 py-0.5 bg-rose-100 text-rose-700 text-[8px] font-black rounded-md uppercase tracking-tighter">
+                                   {entry.esPromoPorPrecio ? 'Promo (< Stock)' : 'Promo'}
+                                 </span>
+                               )}
                                {entry.tipo === CommissionType.PACA_GRANDE && (
                                  <span className="px-2 py-0.5 bg-purple-100 text-purple-700 text-[8px] font-black rounded-md uppercase tracking-tighter">Paca Grande</span>
                                )}
@@ -543,7 +569,7 @@ export default function Comisiones() {
                       <td className="py-2 font-bold uppercase">
                         {stock.find(item => item.codigo === entry.codigo)?.tipo || entry.codigo}
                         <span className="ml-2 text-[7px] text-slate-400">
-                           ({entry.source === 'Nota de Venta' ? 'NOTA' : 'REG'}) · {entry.tipo === CommissionType.PACA_GRANDE ? 'PACA GRANDE' : entry.tipo === CommissionType.MAYORISTA ? 'MAYORISTA' : (entry.esManual ? 'MANUAL' : 'STOCK')}
+                           ({entry.source === 'Nota de Venta' ? 'NOTA' : 'REG'}) · {entry.tipo === CommissionType.PACA_GRANDE ? 'PACA GRANDE' : entry.tipo === CommissionType.MAYORISTA ? 'MAYORISTA' : entry.tipo === CommissionType.FARDO_PROMO ? (entry.esPromoPorPrecio ? 'PROMO (< STOCK)' : 'PROMO') : (entry.esManual ? 'MANUAL' : 'STOCK')}
                         </span>
                       </td>
                        <td className="py-2 text-right font-black">

@@ -47,6 +47,7 @@ import { getSeasonBadgeStyle, getQualityBadgeStyle } from '../utils/productChara
 import { cleanRut, formatRut, exactMatchRut, validateRut, getUnifiedClients, UnifiedClient } from '../utils/rutUtils';
 import { isLautaroOrFardolandia } from '../utils/partnerUtils';
 import { getPendingSalesForClient } from '../utils/clientPendingSales';
+import { findStockItemByCode, resolveCommissionForSaleEntry } from '../utils/commissionUtils';
 
 export default function RegistrarVenta() {
   const { stock, staff, customers, sales, addSale, playSound, currentUser } = useStore();
@@ -61,7 +62,7 @@ export default function RegistrarVenta() {
   const [isRutLookupOpen, setIsRutLookupOpen] = useState(false);
   const [foundClientFeedback, setFoundClientFeedback] = useState<string | null>(null);
   const [detectedClientConflict, setDetectedClientConflict] = useState<UnifiedClient | null>(null);
-  const [items, setItems] = useState<{codigoFardo: string, cantidad: number, valorUnitario: number, esManual?: boolean, tipoComision?: CommissionType, esMayorista?: boolean}[]>([]);
+  const [items, setItems] = useState<{codigoFardo: string, cantidad: number, valorUnitario: number, esManual?: boolean, tipoComision?: CommissionType, esMayorista?: boolean, precioStockReferencia?: number, esPromoPorPrecio?: boolean}[]>([]);
   const [newItem, setNewItem] = useState({codigoFardo: '', cantidad: 1, valorUnitario: 0, esManual: false, tipoComision: CommissionType.FARDO_NORMAL});
   const [viewingFichaItem, setViewingFichaItem] = useState<StockItem | null>(null);
 
@@ -73,36 +74,73 @@ export default function RegistrarVenta() {
     setEsMayorista(active);
     playSound('click');
     if (active) {
-      setNewItem(prev => ({ ...prev, tipoComision: CommissionType.MAYORISTA }));
-      setItems(prev => prev.map(it => ({ ...it, tipoComision: CommissionType.MAYORISTA, esMayorista: true })));
-      setFormData(prev => ({ ...prev, tipoComision: CommissionType.MAYORISTA }));
+      setNewItem(prev => {
+        const res = resolveCommissionForSaleEntry({
+          codigo: prev.codigoFardo,
+          valorUnitario: prev.valorUnitario,
+          esMayorista: true,
+          stock,
+          checkStockPromoFlag: true
+        });
+        return { ...prev, tipoComision: res.tipoComision };
+      });
+      setItems(prev => prev.map(it => {
+        const res = resolveCommissionForSaleEntry({
+          codigo: it.codigoFardo,
+          valorUnitario: it.valorUnitario,
+          esMayorista: true,
+          stock,
+          checkStockPromoFlag: true
+        });
+        return {
+          ...it,
+          tipoComision: res.tipoComision,
+          esMayorista: res.tipoComision === CommissionType.MAYORISTA,
+          esPromoPorPrecio: res.isAutoPromoByPrice
+        };
+      }));
+      setFormData(prev => {
+        const res = resolveCommissionForSaleEntry({
+          codigo: prev.codigoFardo,
+          variante: prev.variante,
+          valorUnitario: prev.valorUnitario,
+          esMayorista: true,
+          stock,
+          checkStockPromoFlag: true
+        });
+        return { ...prev, tipoComision: res.tipoComision };
+      });
     } else {
-      const getStandardCommission = (codigo?: string) => {
-        const found = codigo ? stock.find(s => s.codigo === codigo.trim().toUpperCase()) : null;
-        if (found) {
-          if (found.categoria === 'PACA GRANDE' || found.unidad === 'PACA GRANDE') return CommissionType.PACA_GRANDE;
-          if (found.categoria === 'LOTE' || found.unidad === 'LOTE') return CommissionType.LOTE;
-          if (found.unidad === 'MEDIO FARDO') return CommissionType.MEDIO_FARDO;
-          if (found.promocion) return CommissionType.FARDO_PROMO;
-        } else if ((codigo || '').trim().toUpperCase().startsWith('L')) {
-          return CommissionType.LOTE;
-        }
-        return CommissionType.FARDO_NORMAL;
+      const getStandardCommission = (codigo?: string, valorUnitario?: number, variante?: string) => {
+        return resolveCommissionForSaleEntry({
+          codigo,
+          variante,
+          valorUnitario,
+          esMayorista: false,
+          stock,
+          checkStockPromoFlag: true
+        });
       };
       setNewItem(prev => ({
         ...prev,
-        tipoComision: getStandardCommission(prev.codigoFardo)
+        tipoComision: getStandardCommission(prev.codigoFardo, prev.valorUnitario).tipoComision
       }));
-      setItems(prev => prev.map(it => ({
-        ...it,
-        esMayorista: false,
-        tipoComision: it.tipoComision === CommissionType.MAYORISTA
-          ? getStandardCommission(it.codigoFardo)
-          : it.tipoComision
-      })));
+      setItems(prev => prev.map(it => {
+        const resolved = getStandardCommission(it.codigoFardo, it.valorUnitario);
+        return {
+          ...it,
+          esMayorista: false,
+          tipoComision: it.tipoComision === CommissionType.MAYORISTA
+            ? resolved.tipoComision
+            : it.tipoComision,
+          esPromoPorPrecio: it.tipoComision === CommissionType.MAYORISTA
+            ? resolved.isAutoPromoByPrice
+            : it.esPromoPorPrecio
+        };
+      }));
       setFormData(prev => ({
         ...prev,
-        tipoComision: getStandardCommission(prev.codigoFardo)
+        tipoComision: getStandardCommission(prev.codigoFardo, prev.valorUnitario, prev.variante).tipoComision
       }));
     }
   };
@@ -253,40 +291,67 @@ export default function RegistrarVenta() {
 
   const handleItemCodeChange = (code: string, isNotaVenta: boolean) => {
     const uppercaseCode = code.toUpperCase();
-    const foundItem = stock.find(s => s.codigo === uppercaseCode);
+    const foundItem = findStockItemByCode(stock, uppercaseCode);
     const price = foundItem ? foundItem.precioSugerido : 0;
     const esManual = !foundItem;
-    
-    // Determine commission type correctly
-    let newCommissionType = CommissionType.FARDO_NORMAL;
     const isPacaGrande = Boolean(foundItem && (foundItem.categoria === 'PACA GRANDE' || foundItem.unidad === 'PACA GRANDE'));
-    if (isPacaGrande) {
-        newCommissionType = CommissionType.PACA_GRANDE;
-    } else if (esMayorista) {
-        newCommissionType = CommissionType.MAYORISTA;
-    } else if (foundItem) {
-        if (foundItem.categoria === 'LOTE' || foundItem.unidad === 'LOTE') {
-            newCommissionType = CommissionType.LOTE;
-        } else if (foundItem.unidad === 'MEDIO FARDO') {
-            newCommissionType = CommissionType.MEDIO_FARDO;
-        } else if (foundItem.promocion) {
-            newCommissionType = CommissionType.FARDO_PROMO;
-        }
-    } else if (uppercaseCode.startsWith('L')) {
-        newCommissionType = CommissionType.LOTE;
-    }
+
+    const resolved = resolveCommissionForSaleEntry({
+      codigo: uppercaseCode,
+      valorUnitario: price,
+      esMayorista: isNotaVenta || mode === 'NORMAL' ? esMayorista : false,
+      variante: isPacaGrande ? 'PACA GRANDE' : (isNotaVenta ? undefined : formData.variante),
+      stock,
+      checkStockPromoFlag: true
+    });
     
     if (isNotaVenta) {
-      setNewItem(prev => ({...prev, codigoFardo: uppercaseCode, valorUnitario: price, tipoComision: newCommissionType, esManual}));
+      setNewItem(prev => ({...prev, codigoFardo: uppercaseCode, valorUnitario: price, tipoComision: resolved.tipoComision, esManual}));
     } else {
       setFormData(prev => ({
           ...prev, 
           codigoFardo: uppercaseCode, 
           valorUnitario: price,
-          tipoComision: newCommissionType,
+          tipoComision: resolved.tipoComision,
           variante: isPacaGrande ? 'PACA GRANDE' : prev.variante,
           esManual
       }));
+    }
+  };
+
+  const handleUnitPriceChange = (rawValue: string, isNotaVenta: boolean) => {
+    const numericPrice = rawValue === '' ? 0 : Number(rawValue);
+    if (isNotaVenta) {
+      setNewItem(prev => {
+        const resolved = resolveCommissionForSaleEntry({
+          codigo: prev.codigoFardo,
+          valorUnitario: numericPrice,
+          esMayorista,
+          stock,
+          checkStockPromoFlag: true
+        });
+        return {
+          ...prev,
+          valorUnitario: numericPrice,
+          tipoComision: resolved.tipoComision
+        };
+      });
+    } else {
+      setFormData(prev => {
+        const resolved = resolveCommissionForSaleEntry({
+          codigo: prev.codigoFardo,
+          variante: prev.variante,
+          valorUnitario: numericPrice,
+          esMayorista: mode === 'NORMAL' ? esMayorista : false,
+          stock,
+          checkStockPromoFlag: true
+        });
+        return {
+          ...prev,
+          valorUnitario: numericPrice,
+          tipoComision: resolved.tipoComision
+        };
+      });
     }
   };
 
@@ -355,14 +420,37 @@ export default function RegistrarVenta() {
 
     const isPartnerSale = isLautaroOrFardolandia(formData.vendedor);
 
-    const resolveCommission = (current?: CommissionType, variante?: string): CommissionType => {
-      if (current === CommissionType.PACA_GRANDE || (variante || '').toUpperCase().includes('PACA GRANDE')) {
-        return CommissionType.PACA_GRANDE;
-      }
-      if (!isQuick && esMayorista) return CommissionType.MAYORISTA;
-      if (current === CommissionType.LOTE || current === CommissionType.MEDIO_FARDO) return current;
-      return current || CommissionType.FARDO_NORMAL;
-    };
+    const singleItemResolved = resolveCommissionForSaleEntry({
+      codigo: formData.codigoFardo,
+      requested: formData.tipoComision,
+      variante: formData.variante,
+      esMayorista: !isQuick && esMayorista,
+      valorUnitario: formData.valorUnitario,
+      cantidad: formData.cantidad || 1,
+      stock,
+      checkStockPromoFlag: true
+    });
+
+    const finalItems = isNotaVenta
+      ? items.map(item => {
+          const itemResolved = resolveCommissionForSaleEntry({
+            codigo: item.codigoFardo,
+            requested: item.tipoComision,
+            esMayorista,
+            valorUnitario: item.valorUnitario,
+            cantidad: item.cantidad,
+            stock,
+            checkStockPromoFlag: true
+          });
+          return {
+            ...item,
+            tipoComision: itemResolved.tipoComision,
+            esMayorista: itemResolved.tipoComision === CommissionType.MAYORISTA,
+            precioStockReferencia: itemResolved.referenceStockPrice,
+            esPromoPorPrecio: itemResolved.isAutoPromoByPrice
+          };
+        })
+      : undefined;
 
     const finalData = {
       ...formData,
@@ -370,12 +458,10 @@ export default function RegistrarVenta() {
       nombreEmpresa: isPartnerSale ? 'Fardolandia' : undefined,
       tipoVenta: isQuick ? SaleType.LIVE : isNotaVenta ? SaleType.NOTA_VENTA : SaleType.NORMAL,
       esMayorista: !isQuick && esMayorista,
-      tipoComision: resolveCommission(formData.tipoComision, formData.variante),
-      items: isNotaVenta ? items.map(item => ({
-        ...item,
-        tipoComision: resolveCommission(item.tipoComision),
-        esMayorista: item.tipoComision === CommissionType.PACA_GRANDE ? false : esMayorista
-      })) : undefined,
+      tipoComision: singleItemResolved.tipoComision,
+      precioStockReferencia: !isNotaVenta ? singleItemResolved.referenceStockPrice : undefined,
+      esPromoPorPrecio: !isNotaVenta ? singleItemResolved.isAutoPromoByPrice : undefined,
+      items: finalItems,
       total: isNotaVenta ? items.reduce((acc, item) => acc + item.valorUnitario * item.cantidad, 0) : formData.valorUnitario * (formData.cantidad || 1),
       status: SaleStatus.PENDIENTE,
       datosCompletos: !isQuick,
@@ -428,9 +514,36 @@ export default function RegistrarVenta() {
     }
   };
 
-  const selectedStockItem = formData.codigoFardo ? stock.find(s => s.codigo === formData.codigoFardo.trim().toUpperCase()) : null;
-  const selectedNewItemStock = newItem.codigoFardo ? stock.find(s => s.codigo === newItem.codigoFardo.trim().toUpperCase()) : null;
+  const selectedStockItem = formData.codigoFardo ? findStockItemByCode(stock, formData.codigoFardo) : null;
+  const selectedNewItemStock = newItem.codigoFardo ? findStockItemByCode(stock, newItem.codigoFardo) : null;
   const activeFardoItem = (mode === 'NOTA_VENTA' ? selectedNewItemStock : selectedStockItem) || null;
+  const singlePriceCommissionPreview = useMemo(
+    () =>
+      resolveCommissionForSaleEntry({
+        codigo: formData.codigoFardo,
+        requested: formData.tipoComision,
+        variante: formData.variante,
+        esMayorista: mode === 'NORMAL' ? esMayorista : false,
+        valorUnitario: formData.valorUnitario,
+        cantidad: formData.cantidad || 1,
+        stock,
+        checkStockPromoFlag: true
+      }),
+    [formData.codigoFardo, formData.tipoComision, formData.variante, formData.valorUnitario, formData.cantidad, mode, esMayorista, stock]
+  );
+  const notaItemCommissionPreview = useMemo(
+    () =>
+      resolveCommissionForSaleEntry({
+        codigo: newItem.codigoFardo,
+        requested: newItem.tipoComision,
+        esMayorista,
+        valorUnitario: newItem.valorUnitario,
+        cantidad: newItem.cantidad || 1,
+        stock,
+        checkStockPromoFlag: true
+      }),
+    [newItem.codigoFardo, newItem.tipoComision, newItem.valorUnitario, newItem.cantidad, esMayorista, stock]
+  );
   const isJuntaSelected = formData.juntaCompra === 'JUNTA COMPRA';
 
   // Check if this client already has pending undispatched sales in the system
@@ -925,13 +1038,21 @@ export default function RegistrarVenta() {
                   <div className="flex flex-wrap gap-2">
                       <input list="stock-suggestions" type="text" className="w-[120px] px-4 py-4 bg-slate-50 border-2 border-slate-100 rounded-[20px] font-black outline-none" placeholder="CODIGO" value={newItem.codigoFardo} onChange={(e) => handleItemCodeChange(e.target.value, true)}/>
                       <input type="number" className="w-16 px-2 py-4 bg-slate-50 border-2 border-slate-100 rounded-[20px] font-black outline-none" placeholder="CANT" value={newItem.cantidad} onChange={(e) => setNewItem({...newItem, cantidad: Number(e.target.value)})}/>
-                      <input type="number" className="w-24 px-4 py-4 bg-slate-50 border-2 border-slate-100 rounded-[20px] font-black outline-none" placeholder="VALOR" value={newItem.valorUnitario} onChange={(e) => setNewItem({...newItem, valorUnitario: Number(e.target.value)})}/>
+                      <input type="number" className={`w-24 px-4 py-4 bg-slate-50 border-2 rounded-[20px] font-black outline-none transition-colors ${notaItemCommissionPreview.isAutoPromoByPrice ? 'border-rose-400 bg-rose-50/60 text-rose-900' : 'border-slate-100'}`} placeholder="VALOR" value={newItem.valorUnitario || ''} onChange={(e) => handleUnitPriceChange(e.target.value, true)}/>
                       <select
-                        className="px-4 py-4 bg-slate-50 border-2 border-slate-100 rounded-[20px] font-black outline-none text-[10px]"
-                        value={newItem.tipoComision}
-                        onChange={(e) => setNewItem({...newItem, tipoComision: e.target.value as CommissionType})}
+                        className={`px-4 py-4 border-2 rounded-[20px] font-black outline-none text-[10px] transition-colors ${notaItemCommissionPreview.isAutoPromoByPrice ? 'bg-rose-50 border-rose-300 text-rose-800' : 'bg-slate-50 border-slate-100'}`}
+                        value={notaItemCommissionPreview.isAutoPromoByPrice ? CommissionType.FARDO_PROMO : newItem.tipoComision}
+                        onChange={(e) => {
+                          const nextVal = e.target.value as CommissionType;
+                          if (notaItemCommissionPreview.isAutoPromoByPrice && nextVal === CommissionType.FARDO_NORMAL) {
+                            return;
+                          }
+                          setNewItem({...newItem, tipoComision: nextVal});
+                        }}
                       >
-                          <option value={CommissionType.FARDO_NORMAL}>FARDO ($3.000)</option>
+                          <option value={CommissionType.FARDO_NORMAL} disabled={notaItemCommissionPreview.isAutoPromoByPrice}>
+                            {notaItemCommissionPreview.isAutoPromoByPrice ? 'FARDO ($3.000) · Bloqueado (< stock)' : 'FARDO ($3.000)'}
+                          </option>
                           <option value={CommissionType.FARDO_PROMO}>PROMO ($1.500)</option>
                           <option value={CommissionType.MEDIO_FARDO}>MEDIO ($1.500)</option>
                           <option value={CommissionType.LOTE}>LOTE ($1.000)</option>
@@ -940,7 +1061,7 @@ export default function RegistrarVenta() {
                       </select>
                       <button type="button" onClick={() => { 
                           if(newItem.codigoFardo && newItem.cantidad > 0 && newItem.valorUnitario > 0) {
-                              const foundStockItem = stock.find(s => s.codigo === newItem.codigoFardo.trim().toUpperCase());
+                              const foundStockItem = findStockItemByCode(stock, newItem.codigoFardo);
                               if (foundStockItem) {
                                   if (foundStockItem.stockActual <= 0) {
                                       alert(`⚠️ Error: El fardo ${foundStockItem.codigo} está agotado (Stock actual: ${foundStockItem.stockActual}). No se puede agregar.`);
@@ -951,32 +1072,61 @@ export default function RegistrarVenta() {
                                       return;
                                   }
                               }
-                              const isPacaGrandeItem =
-                                newItem.tipoComision === CommissionType.PACA_GRANDE ||
-                                foundStockItem?.categoria === 'PACA GRANDE' ||
-                                foundStockItem?.unidad === 'PACA GRANDE';
-                              const finalItemComm = isPacaGrandeItem
-                                ? CommissionType.PACA_GRANDE
-                                : (esMayorista ? CommissionType.MAYORISTA : newItem.tipoComision);
-                              setItems([...items, { ...newItem, tipoComision: finalItemComm, esMayorista: isPacaGrandeItem ? false : esMayorista }]);
+                              const resolvedItem = resolveCommissionForSaleEntry({
+                                codigo: newItem.codigoFardo,
+                                requested: newItem.tipoComision,
+                                esMayorista,
+                                valorUnitario: newItem.valorUnitario,
+                                cantidad: newItem.cantidad,
+                                stock,
+                                checkStockPromoFlag: true
+                              });
+                              setItems([
+                                ...items,
+                                {
+                                  ...newItem,
+                                  tipoComision: resolvedItem.tipoComision,
+                                  esMayorista: resolvedItem.tipoComision === CommissionType.MAYORISTA,
+                                  precioStockReferencia: resolvedItem.referenceStockPrice,
+                                  esPromoPorPrecio: resolvedItem.isAutoPromoByPrice
+                                }
+                              ]);
                               setNewItem({codigoFardo: '', cantidad: 1, valorUnitario: 0, esManual: false, tipoComision: esMayorista ? CommissionType.MAYORISTA : CommissionType.FARDO_NORMAL});
                           }
                       }} className="bg-amber-600 text-white rounded-2xl px-4 font-black text-lg hover:bg-amber-700">+</button>
                   </div>
                   {selectedNewItemStock && (
-                    <div className="mt-3 flex flex-wrap items-center gap-2 text-[10px] font-black uppercase tracking-wider">
-                      {selectedNewItemStock.stockActual <= 0 ? (
-                        <span className="text-red-500 bg-red-50 border border-red-200 px-2.5 py-1.5 rounded-lg inline-block">
-                          ⚠️ ¡Agotado! (Stock: {selectedNewItemStock.stockActual} {selectedNewItemStock.unidad}s)
-                        </span>
-                      ) : selectedNewItemStock.stockActual < 3 ? (
-                        <span className="text-amber-600 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg inline-block">
-                          ⚠️ Stock bajo: solo quedan {selectedNewItemStock.stockActual} {selectedNewItemStock.unidad}s
-                        </span>
-                      ) : (
-                        <span className="text-emerald-600 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-lg inline-block">
-                          ✅ Stock disponible: {selectedNewItemStock.stockActual} {selectedNewItemStock.unidad}s
-                        </span>
+                    <div className="mt-3 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2 text-[10px] font-black uppercase tracking-wider">
+                        {selectedNewItemStock.stockActual <= 0 ? (
+                          <span className="text-red-500 bg-red-50 border border-red-200 px-2.5 py-1.5 rounded-lg inline-block">
+                            ⚠️ ¡Agotado! (Stock: {selectedNewItemStock.stockActual} {selectedNewItemStock.unidad}s)
+                          </span>
+                        ) : selectedNewItemStock.stockActual < 3 ? (
+                          <span className="text-amber-600 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg inline-block">
+                            ⚠️ Stock bajo: solo quedan {selectedNewItemStock.stockActual} {selectedNewItemStock.unidad}s
+                          </span>
+                        ) : (
+                          <span className="text-emerald-600 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-lg inline-block">
+                            ✅ Stock disponible: {selectedNewItemStock.stockActual} {selectedNewItemStock.unidad}s
+                          </span>
+                        )}
+                        {selectedNewItemStock.precioSugerido > 0 && (
+                          <span className="text-slate-600 bg-slate-100 border border-slate-200 px-2.5 py-1.5 rounded-lg inline-block">
+                            Precio lista: ${selectedNewItemStock.precioSugerido.toLocaleString('es-CL')}
+                          </span>
+                        )}
+                      </div>
+                      {notaItemCommissionPreview.isAutoPromoByPrice && (
+                        <div className="p-3 bg-rose-50 border-2 border-rose-200 rounded-2xl flex items-start gap-2.5 text-rose-900 animate-in fade-in duration-200">
+                          <Tag size={15} className="text-rose-600 shrink-0 mt-0.5" />
+                          <div className="text-[11px] leading-snug">
+                            <span className="font-black uppercase">Promoción automática aplicada (Comisión $1.500):</span>{' '}
+                            <span className="font-semibold">
+                              El precio ingresado (${newItem.valorUnitario.toLocaleString('es-CL')}) es menor al precio en stock (${(notaItemCommissionPreview.referenceStockPrice || 0).toLocaleString('es-CL')}).
+                            </span>
+                          </div>
+                        </div>
                       )}
                     </div>
                   )}
@@ -985,22 +1135,40 @@ export default function RegistrarVenta() {
                 <div>
                   <div className="flex gap-2">
                       <input required list="stock-suggestions" type="text" className="w-full px-8 py-6 bg-slate-50 border-2 border-slate-100 rounded-[28px] text-2xl font-black focus:border-blue-500 outline-none transition-all uppercase" placeholder="F-XXX" value={formData.codigoFardo} onChange={(e) => handleItemCodeChange(e.target.value, false)}/>
-                      <input required type="number" className="w-32 px-4 py-6 bg-slate-50 border-2 border-slate-100 rounded-[28px] text-xl font-black outline-none transition-all" placeholder="VALOR" value={formData.valorUnitario || ''} onChange={(e) => setFormData({...formData, valorUnitario: Number(e.target.value)})}/>
+                      <input required type="number" className={`w-36 px-4 py-6 border-2 rounded-[28px] text-xl font-black outline-none transition-all ${singlePriceCommissionPreview.isAutoPromoByPrice ? 'bg-rose-50 border-rose-400 text-rose-900' : 'bg-slate-50 border-slate-100'}`} placeholder="VALOR" value={formData.valorUnitario || ''} onChange={(e) => handleUnitPriceChange(e.target.value, false)}/>
                   </div>
                   {selectedStockItem && (
-                    <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] font-black uppercase tracking-wider">
-                      {selectedStockItem.stockActual <= 0 ? (
-                        <span className="text-red-500 bg-red-50 border border-red-100 px-3 py-1.5 rounded-xl inline-block">
-                          ⚠️ ¡Producto agotado! Stock: {selectedStockItem.stockActual} {selectedStockItem.unidad}s
-                        </span>
-                      ) : selectedStockItem.stockActual < 3 ? (
-                        <span className="text-amber-600 bg-amber-50 border border-amber-100 px-3 py-1.5 rounded-xl inline-block">
-                          ⚠️ Stock bajo: solo quedan {selectedStockItem.stockActual} {selectedStockItem.unidad}s
-                        </span>
-                      ) : (
-                        <span className="text-emerald-600 bg-emerald-50 border border-emerald-100 px-3 py-1.5 rounded-xl inline-block">
-                          ✅ Stock disponible: {selectedStockItem.stockActual} {selectedStockItem.unidad}s
-                        </span>
+                    <div className="mt-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-black uppercase tracking-wider">
+                        {selectedStockItem.stockActual <= 0 ? (
+                          <span className="text-red-500 bg-red-50 border border-red-100 px-3 py-1.5 rounded-xl inline-block">
+                            ⚠️ ¡Producto agotado! Stock: {selectedStockItem.stockActual} {selectedStockItem.unidad}s
+                          </span>
+                        ) : selectedStockItem.stockActual < 3 ? (
+                          <span className="text-amber-600 bg-amber-50 border border-amber-100 px-3 py-1.5 rounded-xl inline-block">
+                            ⚠️ Stock bajo: solo quedan {selectedStockItem.stockActual} {selectedStockItem.unidad}s
+                          </span>
+                        ) : (
+                          <span className="text-emerald-600 bg-emerald-50 border border-emerald-100 px-3 py-1.5 rounded-xl inline-block">
+                            ✅ Stock disponible: {selectedStockItem.stockActual} {selectedStockItem.unidad}s
+                          </span>
+                        )}
+                        {selectedStockItem.precioSugerido > 0 && (
+                          <span className="text-slate-600 bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-xl inline-block">
+                            Precio lista: ${selectedStockItem.precioSugerido.toLocaleString('es-CL')}
+                          </span>
+                        )}
+                      </div>
+                      {singlePriceCommissionPreview.isAutoPromoByPrice && (
+                        <div className="p-3.5 bg-rose-50 border-2 border-rose-200 rounded-2xl flex items-start gap-2.5 text-rose-900 animate-in fade-in duration-200">
+                          <Tag size={16} className="text-rose-600 shrink-0 mt-0.5" />
+                          <div className="text-xs leading-snug">
+                            <span className="font-black uppercase">Venta marcada automáticamente como Promoción (Comisión $1.500):</span>{' '}
+                            <span className="font-semibold">
+                              El valor ingresado (${formData.valorUnitario.toLocaleString('es-CL')}) es inferior al precio en stock (${(singlePriceCommissionPreview.referenceStockPrice || 0).toLocaleString('es-CL')}).
+                            </span>
+                          </div>
+                        </div>
                       )}
                     </div>
                   )}
@@ -1022,6 +1190,11 @@ export default function RegistrarVenta() {
                             <span>{item.cantidad} x {stock.find(s => s.codigo === item.codigoFardo)?.tipo || item.codigoFardo}</span>
                             {(item.tipoComision === CommissionType.MAYORISTA || item.esMayorista) && (
                               <span className="px-1.5 py-0.5 bg-purple-100 text-purple-700 text-[9px] font-black rounded uppercase">Mayorista ($1.500)</span>
+                            )}
+                            {item.tipoComision === CommissionType.FARDO_PROMO && (
+                              <span className="px-1.5 py-0.5 bg-rose-100 text-rose-700 text-[9px] font-black rounded uppercase">
+                                {item.esPromoPorPrecio ? 'Promo Auto < Stock ($1.500)' : 'Promo ($1.500)'}
+                              </span>
                             )}
                             {item.tipoComision === CommissionType.PACA_GRANDE && (
                               <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 text-[9px] font-black rounded uppercase">Paca Grande ($8.000)</span>
@@ -1213,15 +1386,15 @@ export default function RegistrarVenta() {
                 <label className="flex items-center gap-2 text-[10px] font-black text-blue-600 uppercase tracking-widest mb-3 ml-2"><Tag size={14} /> Variante</label>
                 <select required className="w-full px-7 py-5 bg-white border-2 border-blue-100 rounded-[24px] font-black text-lg" value={formData.variante} onChange={(e) => {
                     const newVar = e.target.value;
-                    let newComm = formData.tipoComision;
-                    if (newVar === 'PACA GRANDE') {
-                        newComm = CommissionType.PACA_GRANDE;
-                    } else if (formData.esManual) {
-                        if (newVar === 'LOTE') newComm = CommissionType.LOTE;
-                        else if (newVar === 'MEDIO FARDO') newComm = CommissionType.MEDIO_FARDO;
-                        else if (newVar === 'FARDO') newComm = CommissionType.FARDO_NORMAL;
-                    }
-                    setFormData({...formData, variante: newVar, tipoComision: newComm});
+                    const resolved = resolveCommissionForSaleEntry({
+                      codigo: formData.codigoFardo,
+                      variante: newVar,
+                      valorUnitario: formData.valorUnitario,
+                      esMayorista,
+                      stock,
+                      checkStockPromoFlag: true
+                    });
+                    setFormData({...formData, variante: newVar, tipoComision: resolved.tipoComision});
                 }}>
                     <option value="">ELEGIR...</option>
                     <option value="FARDO">FARDO</option>

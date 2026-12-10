@@ -24,6 +24,7 @@ import {
 import { useStore } from '../../store/GlobalContext';
 import { SaleReturn, StaffRole, Sale, CommissionType } from '../../types';
 import { formatRut } from '../../utils/rutUtils';
+import { resolveCommissionForSaleEntry } from '../../utils/commissionUtils';
 
 interface DevolucionModalProps {
   isOpen: boolean;
@@ -238,48 +239,53 @@ export const DevolucionModal: React.FC<DevolucionModalProps> = ({
       let fardoCode = '';
       let calculatedComm = getCommVal(CommissionType.FARDO_NORMAL, 'fardoNormal', 3000);
 
+      const mapCommissionAmount = (tipo: CommissionType) => {
+        if (tipo === CommissionType.PACA_GRANDE) return getCommVal(CommissionType.PACA_GRANDE, 'pacaGrande', 8000);
+        if (tipo === CommissionType.MAYORISTA) return getCommVal(CommissionType.MAYORISTA, 'mayorista', 1500);
+        if (tipo === CommissionType.FARDO_PROMO) return getCommVal(CommissionType.FARDO_PROMO, 'fardoPromo', 1500);
+        if (tipo === CommissionType.MEDIO_FARDO) return getCommVal(CommissionType.MEDIO_FARDO, 'medioFardo', 1500);
+        if (tipo === CommissionType.LOTE) return getCommVal(CommissionType.LOTE, 'lote', 1000);
+        return getCommVal(CommissionType.FARDO_NORMAL, 'fardoNormal', 3000);
+      };
+
       if (found.items && found.items.length > 0) {
         const firstItem = found.items[0];
         fardoCode = firstItem.codigoFardo || '';
         const matchingStock = stock.find(st => st.codigo === fardoCode);
         productName = matchingStock?.tipo || fardoCode || 'Fardo de Ropa';
 
-        // Calcular comisión por tipo de item
-        if (firstItem.tipoComision === CommissionType.PACA_GRANDE || matchingStock?.categoria === 'PACA GRANDE' || matchingStock?.unidad === 'PACA GRANDE') {
-          calculatedComm = getCommVal(CommissionType.PACA_GRANDE, 'pacaGrande', 8000);
-        } else if (firstItem.tipoComision || firstItem.esMayorista || found.esMayorista) {
-          if (firstItem.tipoComision === CommissionType.MAYORISTA || firstItem.esMayorista || found.esMayorista) {
-            calculatedComm = getCommVal(CommissionType.MAYORISTA, 'mayorista', 1500);
-          } else if (firstItem.tipoComision === CommissionType.FARDO_PROMO) {
-            calculatedComm = getCommVal(CommissionType.FARDO_PROMO, 'fardoPromo', 1500);
-          } else if (firstItem.tipoComision === CommissionType.MEDIO_FARDO) {
-            calculatedComm = getCommVal(CommissionType.MEDIO_FARDO, 'medioFardo', 1500);
-          } else if (firstItem.tipoComision === CommissionType.LOTE) {
-            calculatedComm = getCommVal(CommissionType.LOTE, 'lote', 1000);
-          } else {
-            calculatedComm = getCommVal(CommissionType.FARDO_NORMAL, 'fardoNormal', 3000);
-          }
-        }
+        const resolved = resolveCommissionForSaleEntry({
+          codigo: firstItem.codigoFardo,
+          requested: firstItem.tipoComision,
+          esMayorista: Boolean(found.esMayorista || firstItem.esMayorista),
+          valorUnitario: firstItem.valorUnitario,
+          total: firstItem.valorUnitario * firstItem.cantidad,
+          cantidad: firstItem.cantidad,
+          precioStockReferencia: firstItem.precioStockReferencia,
+          fecha: found.fecha,
+          stock,
+          checkStockPromoFlag: false
+        });
+        calculatedComm = mapCommissionAmount(resolved.tipoComision);
       } else if (found.codigoFardo) {
         fardoCode = found.codigoFardo;
         const matchingStock = stock.find(st => st.codigo === fardoCode);
         productName = matchingStock?.tipo || found.variante || fardoCode;
-        
-        if (found.tipoComision === CommissionType.PACA_GRANDE || (found.variante || '').toUpperCase().includes('PACA GRANDE') || matchingStock?.categoria === 'PACA GRANDE' || matchingStock?.unidad === 'PACA GRANDE') {
-          calculatedComm = getCommVal(CommissionType.PACA_GRANDE, 'pacaGrande', 8000);
-        } else if (found.tipoComision || found.esMayorista) {
-          if (found.tipoComision === CommissionType.MAYORISTA || found.esMayorista) {
-            calculatedComm = getCommVal(CommissionType.MAYORISTA, 'mayorista', 1500);
-          } else if (found.tipoComision === CommissionType.FARDO_PROMO) {
-            calculatedComm = getCommVal(CommissionType.FARDO_PROMO, 'fardoPromo', 1500);
-          } else if (found.tipoComision === CommissionType.MEDIO_FARDO) {
-            calculatedComm = getCommVal(CommissionType.MEDIO_FARDO, 'medioFardo', 1500);
-          } else if (found.tipoComision === CommissionType.LOTE) {
-            calculatedComm = getCommVal(CommissionType.LOTE, 'lote', 1000);
-          } else {
-            calculatedComm = getCommVal(CommissionType.FARDO_NORMAL, 'fardoNormal', 3000);
-          }
-        }
+
+        const resolved = resolveCommissionForSaleEntry({
+          codigo: found.codigoFardo,
+          requested: found.tipoComision,
+          variante: found.variante,
+          esMayorista: Boolean(found.esMayorista),
+          valorUnitario: found.valorUnitario,
+          total: found.total,
+          cantidad: found.cantidad || 1,
+          precioStockReferencia: found.precioStockReferencia,
+          fecha: found.fecha,
+          stock,
+          checkStockPromoFlag: false
+        });
+        calculatedComm = mapCommissionAmount(resolved.tipoComision);
       }
 
       if (productName) setProducto(productName);

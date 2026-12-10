@@ -1,7 +1,7 @@
 import React from 'react';
 import { X, Printer } from 'lucide-react';
-import { Sale, CommissionType } from '../types';
-import { shouldApplyBlackFridayPromoCommission } from '../utils/blackFridayOffers';
+import { Sale, CommissionType, StockItem } from '../types';
+import { resolveCommissionForSaleEntry } from '../utils/commissionUtils';
 
 interface ReportProps {
   isOpen: boolean;
@@ -9,9 +9,10 @@ interface ReportProps {
   title: string;
   sales: Sale[];
   stats: any;
+  stock?: StockItem[];
 }
 
-export const ReportModal = ({ isOpen, onClose, title, sales, stats }: ReportProps) => {
+export const ReportModal = ({ isOpen, onClose, title, sales, stats, stock = [] }: ReportProps) => {
   if (!isOpen) return null;
 
   const totalVentas = sales.reduce((acc, s) => acc + (s.total || 0), 0);
@@ -23,13 +24,31 @@ export const ReportModal = ({ isOpen, onClose, title, sales, stats }: ReportProp
       vendedores[s.vendedor] = { fardos: 0, lotes: 0, pacasGrandes: 0, cantNormal: 0, cantPromo: 0, ventas: 0 };
     }
 
-    const processEntry = (tipo: CommissionType | undefined, qty: number, codigo: string, totalItem: number, variante?: string) => {
-        // Categorización basada en tipo de comisión para total consistencia
+    const processEntry = (
+      tipo: CommissionType | undefined,
+      qty: number,
+      codigo: string,
+      totalItem: number,
+      variante?: string,
+      valorUnitario?: number,
+      precioStockReferencia?: number,
+      itemEsMayorista?: boolean
+    ) => {
         const variantUpper = (variante || '').toUpperCase();
-        let finalTipo = tipo || (variantUpper.includes('PACA GRANDE') ? CommissionType.PACA_GRANDE : codigo.startsWith('L') ? CommissionType.LOTE : CommissionType.FARDO_NORMAL);
-        if (finalTipo === CommissionType.FARDO_NORMAL && shouldApplyBlackFridayPromoCommission(codigo, s.fecha)) {
-          finalTipo = CommissionType.FARDO_PROMO;
-        }
+        const resolved = resolveCommissionForSaleEntry({
+          codigo,
+          requested: tipo,
+          variante,
+          esMayorista: Boolean(s.esMayorista || itemEsMayorista),
+          valorUnitario,
+          total: totalItem,
+          cantidad: qty,
+          precioStockReferencia,
+          fecha: s.fecha,
+          stock,
+          checkStockPromoFlag: false
+        });
+        const finalTipo = resolved.tipoComision;
         
         const isPacaGrande = finalTipo === CommissionType.PACA_GRANDE || variantUpper.includes('PACA GRANDE');
         const isLote = !isPacaGrande && finalTipo === CommissionType.LOTE;
@@ -54,10 +73,28 @@ export const ReportModal = ({ isOpen, onClose, title, sales, stats }: ReportProp
 
     if (s.items && s.items.length > 0) {
         s.items.forEach(item => {
-            processEntry(item.tipoComision, item.cantidad, item.codigoFardo, item.valorUnitario * item.cantidad);
+            processEntry(
+              item.tipoComision,
+              item.cantidad,
+              item.codigoFardo,
+              item.valorUnitario * item.cantidad,
+              s.variante,
+              item.valorUnitario,
+              item.precioStockReferencia,
+              item.esMayorista
+            );
         });
     } else {
-        processEntry(s.tipoComision, s.cantidad || 1, s.codigoFardo || '', s.total || 0, s.variante);
+        processEntry(
+          s.tipoComision,
+          s.cantidad || 1,
+          s.codigoFardo || '',
+          s.total || 0,
+          s.variante,
+          s.valorUnitario,
+          s.precioStockReferencia,
+          s.esMayorista
+        );
     }
   });
 

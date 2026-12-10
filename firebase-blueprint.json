@@ -11,7 +11,10 @@
         "total": { "type": "number" },
         "status": { "type": "string", "enum": ["Pendiente", "Enviado"] },
         "enviado": { "type": "boolean" },
-        "datosCompletos": { "type": "boolean" }
+        "datosCompletos": { "type": "boolean" },
+        "tipoComision": { "type": "string" },
+        "precioStockReferencia": { "type": "number" },
+        "esPromoPorPrecio": { "type": "boolean" }
       },
       "required": ["numeroVenta", "fecha", "cliente", "total", "status"]
     },

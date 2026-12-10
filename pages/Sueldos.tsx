@@ -35,7 +35,7 @@ import {
   Scissors
 } from 'lucide-react';
 import { useStore } from '../store/GlobalContext';
-import { shouldApplyBlackFridayPromoCommission } from '../utils/blackFridayOffers';
+import { resolveCommissionForSaleEntry } from '../utils/commissionUtils';
 import {
   StaffMember,
   StaffRole,
@@ -281,33 +281,26 @@ export default function Sueldos() {
         qty: number,
         codigo: string,
         esManual: boolean = false,
-        saleVariante?: string
+        saleVariante?: string,
+        valorUnitario?: number,
+        total?: number,
+        precioStockReferencia?: number,
+        itemEsMayorista?: boolean
       ) => {
-        let finalTipo = tipo;
-        const uppercaseCode = (codigo || '').trim().toUpperCase();
-        const variantUpper = (saleVariante || '').toUpperCase();
-        const matchedStock = stock.find(item => (item.codigo || '').trim().toUpperCase() === uppercaseCode);
-
-        if (
-          tipo === CommissionType.PACA_GRANDE ||
-          variantUpper.includes('PACA GRANDE') ||
-          matchedStock?.categoria === 'PACA GRANDE' ||
-          matchedStock?.unidad === 'PACA GRANDE'
-        ) {
-          finalTipo = CommissionType.PACA_GRANDE;
-        } else if (s.esMayorista || tipo === CommissionType.MAYORISTA) {
-          finalTipo = CommissionType.MAYORISTA;
-        } else if (uppercaseCode.startsWith('L') || variantUpper.includes('LOTE')) {
-          finalTipo = CommissionType.LOTE;
-        } else if (variantUpper.includes('MEDIO')) {
-          finalTipo = CommissionType.MEDIO_FARDO;
-        } else if (shouldApplyBlackFridayPromoCommission(uppercaseCode, s.fecha)) {
-          finalTipo = CommissionType.FARDO_PROMO;
-        }
-
-        if (!finalTipo) {
-          finalTipo = CommissionType.FARDO_NORMAL;
-        }
+        const resolved = resolveCommissionForSaleEntry({
+          codigo,
+          requested: tipo,
+          variante: saleVariante,
+          esMayorista: Boolean(s.esMayorista || itemEsMayorista),
+          valorUnitario,
+          total,
+          cantidad: qty,
+          precioStockReferencia,
+          fecha: s.fecha,
+          stock,
+          checkStockPromoFlag: false
+        });
+        const finalTipo = resolved.tipoComision;
 
         const commValue = (effectiveCommissionValues[finalTipo as string] || 0) * qty;
         report[vendedorName].total += commValue;
@@ -337,10 +330,30 @@ export default function Sueldos() {
 
       if (s.items && s.items.length > 0) {
         s.items.forEach(item => {
-          processEntry(item.tipoComision, item.cantidad, item.codigoFardo, item.esManual || false, s.variante);
+          processEntry(
+            item.tipoComision,
+            item.cantidad,
+            item.codigoFardo,
+            item.esManual || false,
+            s.variante,
+            item.valorUnitario,
+            item.valorUnitario * item.cantidad,
+            item.precioStockReferencia,
+            item.esMayorista
+          );
         });
       } else {
-        processEntry(s.tipoComision, s.cantidad || 1, s.codigoFardo || '', s.esManual || false, s.variante);
+        processEntry(
+          s.tipoComision,
+          s.cantidad || 1,
+          s.codigoFardo || '',
+          s.esManual || false,
+          s.variante,
+          s.valorUnitario,
+          s.total,
+          s.precioStockReferencia,
+          s.esMayorista
+        );
       }
     });
 

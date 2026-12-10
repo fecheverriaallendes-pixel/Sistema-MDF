@@ -46,6 +46,8 @@ export interface SaleItem {
   tipoComision?: CommissionType;
   esManual?: boolean;
   esMayorista?: boolean;
+  precioStockReferencia?: number;
+  esPromoPorPrecio?: boolean;
 }
 
 export enum CommissionType {
@@ -470,6 +472,8 @@ export interface Sale {
   etiquetador?: string;
   esManual?: boolean;
   esMayorista?: boolean;
+  precioStockReferencia?: number;
+  esPromoPorPrecio?: boolean;
   
   // Historial y auditoría de impresiones
   totalImpresiones?: number;

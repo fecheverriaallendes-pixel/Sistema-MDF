@@ -39,6 +39,7 @@ import { useStore } from '../store/GlobalContext';
 import { StaffRole, CommissionType } from '../types';
 import { VendedoraShippingTracker } from '../components/VendedoraShippingTracker';
 import { isLautaroOrFardolandia, FARDOLANDIA_LOGO_URL } from '../utils/partnerUtils';
+import { resolveCommissionForSaleEntry } from '../utils/commissionUtils';
 
 const LOGO_URL = "https://i.ibb.co/qMyZQHYg/logo-sin-fondo-1.png";
 
@@ -116,30 +117,30 @@ export default function Home() {
     };
 
     userSales.forEach(s => {
-      const processEntry = (tipo: CommissionType | undefined, qty: number, codigo: string, saleVariante?: string) => {
-          let finalTipo = tipo;
-          const uppercaseCode = (codigo || '').trim().toUpperCase();
-          const variantUpper = (saleVariante || '').toUpperCase();
-          const matchedStock = stock.find(item => (item.codigo || '').trim().toUpperCase() === uppercaseCode);
-
-          if (
-             tipo === CommissionType.PACA_GRANDE ||
-             variantUpper.includes('PACA GRANDE') ||
-             matchedStock?.categoria === 'PACA GRANDE' ||
-             matchedStock?.unidad === 'PACA GRANDE'
-          ) {
-             finalTipo = CommissionType.PACA_GRANDE;
-          } else if (s.esMayorista || tipo === CommissionType.MAYORISTA) {
-             finalTipo = CommissionType.MAYORISTA;
-          } else if (uppercaseCode.startsWith('L') || variantUpper.includes('LOTE')) {
-             finalTipo = CommissionType.LOTE;
-          } else if (variantUpper.includes('MEDIO')) {
-             finalTipo = CommissionType.MEDIO_FARDO;
-          }
-          
-          if (!finalTipo) {
-             finalTipo = CommissionType.FARDO_NORMAL;
-          }
+      const processEntry = (
+        tipo: CommissionType | undefined,
+        qty: number,
+        codigo: string,
+        saleVariante?: string,
+        valorUnitario?: number,
+        total?: number,
+        precioStockReferencia?: number,
+        itemEsMayorista?: boolean
+      ) => {
+          const resolved = resolveCommissionForSaleEntry({
+            codigo,
+            requested: tipo,
+            variante: saleVariante,
+            esMayorista: Boolean(s.esMayorista || itemEsMayorista),
+            valorUnitario,
+            total,
+            cantidad: qty,
+            precioStockReferencia,
+            fecha: s.fecha,
+            stock,
+            checkStockPromoFlag: false
+          });
+          const finalTipo = resolved.tipoComision;
 
           const commValue = (effectiveCommissionValues[finalTipo as string] || 0) * qty;
           totalVal += commValue;
@@ -153,10 +154,28 @@ export default function Home() {
 
       if (s.items && s.items.length > 0) {
           s.items.forEach(item => {
-              processEntry(item.tipoComision, item.cantidad, item.codigoFardo, s.variante);
+              processEntry(
+                item.tipoComision,
+                item.cantidad,
+                item.codigoFardo,
+                s.variante,
+                item.valorUnitario,
+                item.valorUnitario * item.cantidad,
+                item.precioStockReferencia,
+                item.esMayorista
+              );
           });
       } else {
-          processEntry(s.tipoComision, s.cantidad || 1, s.codigoFardo || '', s.variante);
+          processEntry(
+            s.tipoComision,
+            s.cantidad || 1,
+            s.codigoFardo || '',
+            s.variante,
+            s.valorUnitario,
+            s.total,
+            s.precioStockReferencia,
+            s.esMayorista
+          );
       }
     });
 

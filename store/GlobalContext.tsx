@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, ReactNode, useCa
 import { Sale, StockItem, SaleStatus, SaleType, StaffMember, StaffRole, Purchase, PurchaseType, Abono, DispatchType, DispatchStatus, CommissionAdjustment, Customer, Coupon, Cheque, ProductionRecord, CommissionType, COMMISSION_VALUES, StockHistoryEvent, Incident, IncidentStatus, IncidentPriority, IncidentHistoryEvent, IncidentComment, IncidentAttachment, UsaPurchase, UsaAbono, UsaContainerStatus, SalaryAdvance, SalaryDeduction, EmployeeLoan, LoanPayment, WorkExtra, ExtraWorkType, WeeklyPayrollRecord, SaleReturn, WeeklyAttendance, DayAttendance, TikTokLiveRecord, ValeEntrada, ValeEntradaItem, LabelPrintLog, LabelPrintProduct, DeletedSaleRecord } from '../types';
 import { normalizeDateToISO } from '../utils/salesBackup';
 import { DEFAULT_CARRIERS, suggestCarrierForSale } from '../utils/carrierUtils';
+import { resolveCommissionForSaleEntry } from '../utils/commissionUtils';
 import { db, storage, auth } from '../firebase';
 import { signInAnonymously } from 'firebase/auth';
 import { collection, doc, setDoc, deleteDoc, onSnapshot, writeBatch, getDocs, addDoc, query, where, orderBy, increment, runTransaction } from 'firebase/firestore';
@@ -1232,38 +1233,48 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
     const now = new Date();
     const isMayorista = saleData.esMayorista === true;
     const rawItems = saleData.items || [];
-    const resolveSaleItemCommission = (
-      codigo?: string,
-      requested?: CommissionType,
-      variante?: string
-    ): CommissionType => {
-      const detectedFromStock = codigo ? calculateCommission(codigo) : undefined;
-      const variantUpper = (variante || '').toUpperCase();
-      if (
-        requested === CommissionType.PACA_GRANDE ||
-        detectedFromStock === CommissionType.PACA_GRANDE ||
-        variantUpper.includes('PACA GRANDE')
-      ) {
-        return CommissionType.PACA_GRANDE;
-      }
-      if (isMayorista) return CommissionType.MAYORISTA;
-      if (requested === CommissionType.LOTE || requested === CommissionType.MEDIO_FARDO) {
-        return requested;
-      }
-      return requested || detectedFromStock || CommissionType.FARDO_NORMAL;
-    };
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-    const items = rawItems.map(item => ({
-      ...item,
-      tipoComision: resolveSaleItemCommission(item.codigoFardo, item.tipoComision)
-    }));
+    const items = rawItems.map(item => {
+      const resolved = resolveCommissionForSaleEntry({
+        codigo: item.codigoFardo,
+        requested: item.tipoComision,
+        esMayorista: isMayorista || item.esMayorista === true,
+        valorUnitario: item.valorUnitario,
+        cantidad: item.cantidad,
+        precioStockReferencia: item.precioStockReferencia,
+        fecha: todayIso,
+        stock,
+        checkStockPromoFlag: true
+      });
+      return {
+        ...item,
+        tipoComision: resolved.tipoComision,
+        esMayorista: resolved.tipoComision === CommissionType.MAYORISTA,
+        precioStockReferencia: resolved.referenceStockPrice,
+        esPromoPorPrecio: resolved.isAutoPromoByPrice
+      };
+    });
     
     // Calculate total
     const total = saleData.tipoVenta === SaleType.NOTA_VENTA 
        ? items.reduce((acc, item) => acc + item.valorUnitario * item.cantidad, 0)
-       : (saleData.valorUnitario || 0) * (saleData.cantidad || 0);
+       : (saleData.valorUnitario || 0) * (saleData.cantidad || 1);
 
-    const defaultCommission = resolveSaleItemCommission(saleData.codigoFardo, saleData.tipoComision, saleData.variante);
+    const singleResolved = resolveCommissionForSaleEntry({
+      codigo: saleData.codigoFardo,
+      requested: saleData.tipoComision,
+      variante: saleData.variante,
+      esMayorista: isMayorista,
+      valorUnitario: saleData.valorUnitario,
+      total: saleData.tipoVenta === SaleType.NOTA_VENTA ? undefined : total,
+      cantidad: saleData.cantidad || 1,
+      precioStockReferencia: saleData.precioStockReferencia,
+      fecha: todayIso,
+      stock,
+      checkStockPromoFlag: true
+    });
+    const defaultCommission = singleResolved.tipoComision;
 
     // Piso local de seguridad (nunca inferior a ventas activas, eliminadas o contador conocido)
     const activeMax = sales.length > 0 ? Math.max(...sales.map(s => Number(s.numeroVenta) || 0)) : 0;
@@ -1303,7 +1314,7 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
       items: saleData.tipoVenta === SaleType.NOTA_VENTA ? items : saleData.items,
       total,
       id: newSaleRef.id,
-      fecha: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,
+      fecha: todayIso,
       hora: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       status: SaleStatus.PENDIENTE,
       enviado: false,
@@ -1312,7 +1323,9 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
       itemsDespachados: 0,
       tipoDespacho: saleData.tipoDespacho || '',
       timestamp: now.toISOString(),
-      tipoComision: defaultCommission
+      tipoComision: defaultCommission,
+      precioStockReferencia: saleData.tipoVenta === SaleType.NOTA_VENTA ? undefined : singleResolved.referenceStockPrice,
+      esPromoPorPrecio: saleData.tipoVenta === SaleType.NOTA_VENTA ? undefined : singleResolved.isAutoPromoByPrice
     };
 
     try {
@@ -1557,7 +1570,63 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
         alert("Solo la cuenta Administrador tiene la potestad de cambiar un despacho completado a estado Pendiente.");
         return;
       }
-      const updatedSale = { ...sale, ...updatedData };
+      const mergedSale: Sale = { ...sale, ...updatedData };
+      const shouldReevaluateCommission =
+        updatedData.codigoFardo !== undefined ||
+        updatedData.valorUnitario !== undefined ||
+        updatedData.total !== undefined ||
+        updatedData.cantidad !== undefined ||
+        updatedData.variante !== undefined ||
+        updatedData.esMayorista !== undefined ||
+        updatedData.tipoComision !== undefined ||
+        updatedData.items !== undefined;
+
+      let updatedSale: Sale = mergedSale;
+      if (shouldReevaluateCommission) {
+        if (mergedSale.items && mergedSale.items.length > 0) {
+          const recalculatedItems = mergedSale.items.map(item => {
+            const resolved = resolveCommissionForSaleEntry({
+              codigo: item.codigoFardo,
+              requested: item.tipoComision,
+              esMayorista: mergedSale.esMayorista === true || item.esMayorista === true,
+              valorUnitario: item.valorUnitario,
+              cantidad: item.cantidad,
+              precioStockReferencia: item.precioStockReferencia,
+              fecha: mergedSale.fecha,
+              stock,
+              checkStockPromoFlag: false
+            });
+            return {
+              ...item,
+              tipoComision: resolved.tipoComision,
+              precioStockReferencia: resolved.referenceStockPrice,
+              esPromoPorPrecio: resolved.isAutoPromoByPrice
+            };
+          });
+          updatedSale = { ...mergedSale, items: recalculatedItems };
+        } else {
+          const resolved = resolveCommissionForSaleEntry({
+            codigo: mergedSale.codigoFardo,
+            requested: mergedSale.tipoComision,
+            variante: mergedSale.variante,
+            esMayorista: mergedSale.esMayorista === true,
+            valorUnitario: mergedSale.valorUnitario,
+            total: mergedSale.total,
+            cantidad: mergedSale.cantidad || 1,
+            precioStockReferencia: mergedSale.precioStockReferencia,
+            fecha: mergedSale.fecha,
+            stock,
+            checkStockPromoFlag: false
+          });
+          updatedSale = {
+            ...mergedSale,
+            tipoComision: resolved.tipoComision,
+            precioStockReferencia: resolved.referenceStockPrice,
+            esPromoPorPrecio: resolved.isAutoPromoByPrice
+          };
+        }
+      }
+
       setSales(prev => prev.map(s => s.id === id ? updatedSale : s));
       setDoc(doc(db, 'sales', id), cleanUndefined(updatedSale)).catch(err => {
         console.error("Error al actualizar venta en Firestore:", err);
