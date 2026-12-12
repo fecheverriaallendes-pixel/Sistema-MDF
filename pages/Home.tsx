@@ -40,15 +40,18 @@ import { StaffRole, CommissionType } from '../types';
 import { VendedoraShippingTracker } from '../components/VendedoraShippingTracker';
 import { isLautaroOrFardolandia, FARDOLANDIA_LOGO_URL } from '../utils/partnerUtils';
 import { resolveCommissionForSaleEntry } from '../utils/commissionUtils';
+import { MASTER_ADMIN_ID, MASTER_ADMIN_NAME, isReservedMasterName } from '../utils/authSecurity';
 
 const LOGO_URL = "https://i.ibb.co/qMyZQHYg/logo-sin-fondo-1.png";
 
 export default function Home() {
-  const { staff, stock, currentUser, login, playSound, settings, updateSettings, syncWithCloud, isSyncing, sales, adjustments, commissionValues, updateSale, revertDispatchToPending } = useStore();
+  const { staff, stock, currentUser, masterSecurity, login, verifyMasterPin, verifyStaffPin, playSound, settings, updateSettings, syncWithCloud, isSyncing, sales, adjustments, commissionValues, updateSale, revertDispatchToPending } = useStore();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [loginForm, setLoginForm] = useState({ user: '', pin: '' });
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockedUntil, setLockedUntil] = useState<number>(0);
   const [syncFeedback, setSyncFeedback] = useState<{status: 'idle' | 'success' | 'error', msg: string}>({status: 'idle', msg: ''});
   const [copiedStockId, setCopiedStockId] = useState<string | null>(null);
   const [compWeekOffset, setCompWeekOffset] = useState<0 | -1>(0);
@@ -249,8 +252,10 @@ export default function Home() {
   const [setupUrl, setSetupUrl] = useState('');
 
   const allAvailableUsers = [
-    { id: 'master', nombre: 'ADMINISTRADOR MAESTRO', rol: StaffRole.ADMIN, pin: '2024' },
-    ...staff.filter(u => u.activo && u.tieneAccesoSistema !== false && !u.soloNomina)
+    { id: MASTER_ADMIN_ID, nombre: MASTER_ADMIN_NAME, rol: StaffRole.ADMIN, isMaster: true },
+    ...staff
+      .filter(u => u.activo && u.tieneAccesoSistema !== false && !u.soloNomina && !isReservedMasterName(u.nombre))
+      .map(u => ({ id: u.id, nombre: u.nombre, rol: u.rol as StaffRole, isMaster: false }))
   ];
 
   const handleManualSync = async () => {
@@ -283,21 +288,75 @@ export default function Home() {
     }, 1000);
   };
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const now = Date.now();
+    if (lockedUntil > now) {
+      const seconds = Math.ceil((lockedUntil - now) / 1000);
+      setError(`Demasiados intentos fallidos. Espera ${seconds} segundos.`);
+      return;
+    }
+
     setLoading(true);
-    setError(false);
+    setError(null);
     playSound('click');
 
-    setTimeout(() => {
-      const u = allAvailableUsers.find(u => u.nombre === loginForm.user);
-      if (u && u.pin === loginForm.pin) {
-        login(u.nombre, u.rol);
+    try {
+      let authenticated = false;
+
+      if (loginForm.user === MASTER_ADMIN_NAME) {
+        authenticated = await verifyMasterPin(loginForm.pin);
+        if (authenticated) {
+          setFailedAttempts(0);
+          setLockedUntil(0);
+          setLoginForm(prev => ({ ...prev, pin: '' }));
+          login(MASTER_ADMIN_NAME, StaffRole.ADMIN, {
+            id: MASTER_ADMIN_ID,
+            isMaster: true,
+            pinVersion: masterSecurity?.updatedAt || ''
+          });
+          return;
+        }
       } else {
-        setError(true);
+        const staffMember = staff.find(
+          u =>
+            u.nombre === loginForm.user &&
+            u.activo &&
+            u.tieneAccesoSistema !== false &&
+            !u.soloNomina &&
+            !isReservedMasterName(u.nombre)
+        );
+        if (staffMember) {
+          authenticated = await verifyStaffPin(staffMember, loginForm.pin);
+          if (authenticated) {
+            setFailedAttempts(0);
+            setLockedUntil(0);
+            setLoginForm(prev => ({ ...prev, pin: '' }));
+            login(staffMember.nombre, staffMember.rol as StaffRole, {
+              id: staffMember.id,
+              isMaster: false,
+              pinVersion: staffMember.pinUpdatedAt || ''
+            });
+            return;
+          }
+        }
       }
+
+      const nextAttempts = failedAttempts + 1;
+      setFailedAttempts(nextAttempts);
+      setLoginForm(prev => ({ ...prev, pin: '' }));
+      if (nextAttempts >= 5) {
+        setLockedUntil(Date.now() + 30000);
+        setFailedAttempts(0);
+        setError('Demasiados intentos fallidos. Acceso bloqueado temporalmente por 30 segundos.');
+      } else {
+        setError('CLAVE / PIN INCORRECTO');
+      }
+    } catch {
+      setError('No se pudo validar la clave. Intenta nuevamente.');
+    } finally {
       setLoading(false);
-    }, 600);
+    }
   };
 
   const menuOptions = [
@@ -444,12 +503,12 @@ export default function Home() {
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-[10px] font-black text-white/50 uppercase tracking-[0.2em] ml-6">PIN DE SEGURIDAD</label>
+                    <label className="text-[10px] font-black text-white/50 uppercase tracking-[0.2em] ml-6">CLAVE / PIN DE SEGURIDAD</label>
                     <input 
                       required
                       type="password"
                       placeholder="••••"
-                      maxLength={4}
+                      maxLength={8}
                       className="w-full px-8 py-5 bg-white border-none rounded-[28px] text-center text-4xl font-black tracking-[0.5em] text-slate-900 focus:ring-4 focus:ring-emerald-400/50 outline-none transition-all shadow-xl"
                       value={loginForm.pin}
                       onChange={(e) => setLoginForm({...loginForm, pin: e.target.value})}
@@ -458,7 +517,7 @@ export default function Home() {
 
                   {error && (
                     <div className="p-4 bg-red-600/90 text-white rounded-[24px] text-[10px] font-black text-center flex items-center justify-center gap-3 animate-shake">
-                      <Lock size={14} /> PIN INCORRECTO
+                      <Lock size={14} /> {error}
                     </div>
                   )}
 

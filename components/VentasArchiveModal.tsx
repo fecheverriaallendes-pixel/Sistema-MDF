@@ -23,6 +23,8 @@ export const VentasArchiveModal: React.FC<VentasArchiveModalProps> = ({ isOpen, 
   const { 
     sales, 
     currentUser, 
+    isMasterAdmin,
+    verifyMasterPin,
     playSound, 
     archiveSalesBeforeDate, 
     fetchArchivedSales, 
@@ -173,15 +175,15 @@ export const VentasArchiveModal: React.FC<VentasArchiveModalProps> = ({ isOpen, 
   };
 
   const handleDeleteSelectedArchived = async () => {
-    if (!isAdmin) {
-      alert("Solo el administrador puede borrar del archivo.");
+    if (!isMasterAdmin) {
+      alert("🔒 Solo la cuenta ADMINISTRADOR MAESTRO puede borrar del archivo histórico.");
       return;
     }
     if (selectedArchivedIds.length === 0) return;
 
     if (confirm(`🚨 ¿Eliminar PERMANENTEMENTE ${selectedArchivedIds.length} ventas del archivo histórico? Esta acción no se puede deshacer.`)) {
-      const pin = prompt("Ingresa PIN Maestro:");
-      if (pin === "2024") {
+      const pin = prompt("Ingresa Clave Maestra:");
+      if (pin && await verifyMasterPin(pin)) {
         try {
           await deleteArchivedSales(selectedArchivedIds);
           alert("Registros eliminados del archivo histórico.");
@@ -191,7 +193,7 @@ export const VentasArchiveModal: React.FC<VentasArchiveModalProps> = ({ isOpen, 
           alert("Error: " + e.message);
         }
       } else {
-        alert("PIN incorrecto.");
+        alert("Clave Maestra incorrecta.");
       }
     }
   };

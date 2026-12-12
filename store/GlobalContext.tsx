@@ -5,8 +5,22 @@ import { DEFAULT_CARRIERS, suggestCarrierForSale } from '../utils/carrierUtils';
 import { resolveCommissionForSaleEntry } from '../utils/commissionUtils';
 import { db, storage, auth } from '../firebase';
 import { signInAnonymously } from 'firebase/auth';
-import { collection, doc, setDoc, deleteDoc, onSnapshot, writeBatch, getDocs, addDoc, query, where, orderBy, increment, runTransaction } from 'firebase/firestore';
+import { collection, doc, setDoc, deleteDoc, onSnapshot, writeBatch, getDocs, getDoc, addDoc, query, where, orderBy, increment, runTransaction } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import {
+  AuthSessionUser,
+  MasterSecurityConfig,
+  MASTER_ADMIN_ID,
+  MASTER_ADMIN_NAME,
+  LEGACY_DEFAULT_MASTER_PIN,
+  isMasterAdminUser,
+  isReservedMasterName,
+  createPinHashRecord,
+  verifyPinAgainstHash,
+  verifyStaffMemberPin,
+  isLegacyPlaintextPin,
+  validatePinFormat
+} from '../utils/authSecurity';
 
 const cleanUndefined = (obj: any): any => {
   if (obj === undefined) return null;
@@ -429,12 +443,18 @@ const INITIAL_MASTER_STOCK: Omit<StockItem, 'id' | 'disponible'>[] = [
 ];
 
 interface StoreContextType {
-  currentUser: { nombre: string; rol: StaffRole } | null;
+  currentUser: AuthSessionUser | null;
+  isMasterAdmin: boolean;
+  masterSecurity: MasterSecurityConfig | null;
   settings: { soundEnabled: boolean; cloudUrl: string; lastSync: string | null; dbConnected: boolean; lastError: string | null };
   updateSettings: (newSettings: any) => void;
   playSound: (type: 'click' | 'success' | 'transition') => void;
-  login: (nombre: string, rol: StaffRole) => void;
+  login: (nombre: string, rol: StaffRole, meta?: { id?: string; isMaster?: boolean; pinVersion?: string }) => void;
   logout: () => void;
+  verifyMasterPin: (pin: string) => Promise<boolean>;
+  updateMasterPin: (currentPin: string, newPin: string) => Promise<{ success: boolean; message: string }>;
+  verifyStaffPin: (member: StaffMember, pin: string) => Promise<boolean>;
+  migrateLegacyStaffPins: () => Promise<number>;
   sales: Sale[];
   stock: StockItem[];
   staff: StaffMember[];
@@ -487,9 +507,9 @@ interface StoreContextType {
   fixDuplicateStockByName: () => Promise<void>;
   purgeUnusedStock: () => Promise<void>;
   resetToMasterStock: () => void;
-  addStaff: (member: Omit<StaffMember, 'id' | 'activo'>) => void;
+  addStaff: (member: Omit<StaffMember, 'id' | 'activo'> & { activo?: boolean }) => Promise<void>;
   updateStaff: (id: string, updatedMember: Partial<StaffMember>) => Promise<void>;
-  removeStaff: (id: string) => void;
+  removeStaff: (id: string) => Promise<void>;
   addPurchase: (p: Omit<Purchase, 'id' | 'saldoPendiente' | 'abonos' | 'estado'> & { estado?: 'PAGADO' | 'PENDIENTE'; notas?: string }) => void;
   updatePurchase: (id: string, updatedData: Partial<Purchase>) => Promise<void>;
   removePurchase: (id: string) => void;
@@ -848,7 +868,9 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
       
       curSales.forEach(s => batch.set(doc(db, 'sales', s.id), s));
       curStock.forEach(s => batch.set(doc(db, 'stock', s.id), s));
-      curStaff.forEach(s => batch.set(doc(db, 'staff', s.id), s));
+      if (isMasterAdminUser(currentUser)) {
+        curStaff.forEach(s => batch.set(doc(db, 'staff', s.id), s));
+      }
       curPurchases.forEach(p => batch.set(doc(db, 'purchases', p.id), p));
       (curAdjustments || adjustments).forEach(a => batch.set(doc(db, 'adjustments', a.id), a));
       
@@ -867,10 +889,19 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
     }
   };
 
-  const [currentUser, setCurrentUser] = useState<{ nombre: string; rol: StaffRole } | null>(() => {
+  const [currentUser, setCurrentUser] = useState<AuthSessionUser | null>(() => {
     const saved = safeSessionStorage.getItem('mdf_session');
-    return saved ? JSON.parse(saved) : null;
+    if (!saved) return null;
+    try {
+      const parsed = JSON.parse(saved) as AuthSessionUser;
+      return parsed;
+    } catch {
+      return null;
+    }
   });
+
+  const [masterSecurity, setMasterSecurity] = useState<MasterSecurityConfig | null>(null);
+  const isMasterAdmin = isMasterAdminUser(currentUser);
 
   const detectPublicCatalogRoute = () => {
     if (typeof window === 'undefined') return false;
@@ -988,12 +1019,21 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
       }
 
       // CASO 2: Pantalla de inicio de sesión (aún sin usuario autenticado)
-      // Solo lee la colección liviana `staff` (~20 registros) para permitir el login.
+      // Solo lee la colección liviana `staff` (~20 registros) y `config/master_security` para permitir el login.
       if (!currentUser) {
         try {
           unsubs.push(
             onSnapshot(collection(db, 'staff'), (snap) => {
-              setStaff(snap.docs.map(d => d.data() as StaffMember));
+              setStaff(snap.docs.map(d => ({ ...d.data(), id: d.id } as StaffMember)));
+            })
+          );
+          unsubs.push(
+            onSnapshot(doc(db, 'config', 'master_security'), (docSnap) => {
+              if (docSnap.exists()) {
+                setMasterSecurity(docSnap.data() as MasterSecurityConfig);
+              } else {
+                setMasterSecurity(null);
+              }
             })
           );
         } catch (error: any) {
@@ -1030,7 +1070,16 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
         );
         unsubs.push(
           onSnapshot(collection(db, 'staff'), (snap) => {
-            setStaff(snap.docs.map(d => d.data() as StaffMember));
+            setStaff(snap.docs.map(d => ({ ...d.data(), id: d.id } as StaffMember)));
+          })
+        );
+        unsubs.push(
+          onSnapshot(doc(db, 'config', 'master_security'), (docSnap) => {
+            if (docSnap.exists()) {
+              setMasterSecurity(docSnap.data() as MasterSecurityConfig);
+            } else {
+              setMasterSecurity(null);
+            }
           })
         );
         unsubs.push(
@@ -1215,8 +1264,19 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
     safeLocalStorage.setItem('mdf_pago_reenfardado', String(pagoReenfardado));
   }, [commissionValues, pagoReenfardado]);
 
-  const login = (nombre: string, rol: StaffRole) => {
-    const user = { nombre, rol };
+  const login = (
+    nombre: string,
+    rol: StaffRole,
+    meta?: { id?: string; isMaster?: boolean; pinVersion?: string }
+  ) => {
+    const isMasterFlag = meta?.isMaster === true && meta?.id === MASTER_ADMIN_ID;
+    const user: AuthSessionUser = {
+      id: meta?.id,
+      nombre: isMasterFlag ? MASTER_ADMIN_NAME : nombre,
+      rol: isMasterFlag ? StaffRole.ADMIN : rol,
+      isMaster: isMasterFlag,
+      pinVersion: meta?.pinVersion
+    };
     setCurrentUser(user);
     safeSessionStorage.setItem('mdf_session', JSON.stringify(user));
     playSound('success');
@@ -1228,6 +1288,133 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
     safeSessionStorage.removeItem('mdf_session');
     playSound('click');
   };
+
+  const verifyMasterPin = useCallback(async (pin: string): Promise<boolean> => {
+    const cleaned = (pin || '').trim();
+    if (!cleaned) return false;
+
+    let sec = masterSecurity;
+    if (!sec) {
+      try {
+        const snap = await getDoc(doc(db, 'config', 'master_security'));
+        if (snap.exists()) {
+          sec = snap.data() as MasterSecurityConfig;
+          setMasterSecurity(sec);
+        }
+      } catch (err) {
+        console.warn('No se pudo consultar config/master_security:', err);
+      }
+    }
+
+    if (sec?.pinHash && sec?.pinSalt) {
+      return verifyPinAgainstHash(cleaned, sec.pinHash, sec.pinSalt);
+    }
+
+    return cleaned === LEGACY_DEFAULT_MASTER_PIN;
+  }, [masterSecurity]);
+
+  const updateMasterPin = useCallback(async (currentPin: string, newPin: string): Promise<{ success: boolean; message: string }> => {
+    if (!isMasterAdminUser(currentUser)) {
+      return {
+        success: false,
+        message: 'Solo la cuenta ADMINISTRADOR MAESTRO puede cambiar la clave maestra.'
+      };
+    }
+
+    const formatCheck = validatePinFormat(newPin);
+    if (!formatCheck.valid) {
+      return { success: false, message: formatCheck.message || 'Formato de clave inválido.' };
+    }
+
+    const currentValid = await verifyMasterPin(currentPin);
+    if (!currentValid) {
+      return { success: false, message: 'La clave maestra actual es incorrecta.' };
+    }
+
+    const { pinHash, pinSalt } = await createPinHashRecord(newPin.trim());
+    const updatedAt = new Date().toISOString();
+    const newConfig: MasterSecurityConfig = {
+      pinHash,
+      pinSalt,
+      updatedAt,
+      updatedBy: MASTER_ADMIN_NAME,
+      isCustomPin: true
+    };
+
+    await setDoc(doc(db, 'config', 'master_security'), newConfig);
+    setMasterSecurity(newConfig);
+
+    // Actualizar versión en esta sesión para que este dispositivo continúe activo y las demás sesiones maestras se cierren
+    const refreshedSession: AuthSessionUser = {
+      id: MASTER_ADMIN_ID,
+      nombre: MASTER_ADMIN_NAME,
+      rol: StaffRole.ADMIN,
+      isMaster: true,
+      pinVersion: updatedAt
+    };
+    setCurrentUser(refreshedSession);
+    safeSessionStorage.setItem('mdf_session', JSON.stringify(refreshedSession));
+
+    return {
+      success: true,
+      message: 'Clave maestra actualizada y cifrada correctamente. Cualquier otra sesión abierta con la clave anterior será cerrada.'
+    };
+  }, [currentUser, verifyMasterPin]);
+
+  const verifyStaffPin = useCallback(async (member: StaffMember, pin: string): Promise<boolean> => {
+    return verifyStaffMemberPin(member, pin);
+  }, []);
+
+  // Revocación automática de sesiones en vivo si el Administrador Maestro cambia la contraseña,
+  // desactiva la cuenta, quita el acceso al sistema o modifica el rol del colaborador.
+  useEffect(() => {
+    if (!currentUser) return;
+
+    const forceSignOut = () => {
+      setCurrentUser(null);
+      safeSessionStorage.removeItem('mdf_session');
+    };
+
+    if (isMasterAdminUser(currentUser)) {
+      if (
+        masterSecurity?.updatedAt &&
+        currentUser.pinVersion !== undefined &&
+        currentUser.pinVersion !== masterSecurity.updatedAt
+      ) {
+        forceSignOut();
+      }
+      return;
+    }
+
+    if (staff.length === 0) return;
+
+    const matched = currentUser.id
+      ? staff.find(m => m.id === currentUser.id)
+      : staff.find(m => m.nombre === currentUser.nombre);
+
+    if (
+      !matched ||
+      matched.activo === false ||
+      matched.tieneAccesoSistema === false ||
+      matched.soloNomina === true ||
+      (currentUser.pinVersion !== undefined && (matched.pinUpdatedAt || '') !== currentUser.pinVersion)
+    ) {
+      forceSignOut();
+      return;
+    }
+
+    if (matched.rol !== currentUser.rol || matched.nombre !== currentUser.nombre) {
+      const syncedUser: AuthSessionUser = {
+        ...currentUser,
+        id: matched.id,
+        nombre: matched.nombre,
+        rol: matched.rol as StaffRole,
+        isMaster: false
+      };
+      setCurrentUser(syncedUser);
+      safeSessionStorage.setItem('mdf_session', JSON.stringify(syncedUser));
+    }
+  }, [staff, masterSecurity, currentUser]);
 
   const addSale = async (saleData: Partial<Sale>) => {
     const now = new Date();
@@ -2481,9 +2668,51 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
     }
   };
 
-  const addStaff = (member: Omit<StaffMember, 'id' | 'activo'>) => {
+  const addStaff = async (member: Omit<StaffMember, 'id' | 'activo'> & { activo?: boolean }) => {
+    if (!isMasterAdminUser(currentUser)) {
+      throw new Error('Acceso denegado: solo la cuenta ADMINISTRADOR MAESTRO puede crear usuarios o perfiles.');
+    }
+
+    if (isReservedMasterName(member.nombre)) {
+      throw new Error('El nombre seleccionado está reservado exclusivamente para el Administrador Maestro.');
+    }
+
     const newId = Math.random().toString(36).substr(2, 9);
-    setDoc(doc(db, 'staff', newId), cleanUndefined({ ...member, id: newId, activo: true }));
+    const hasAccess = member.tieneAccesoSistema !== false && member.soloNomina !== true;
+    const rawPin = (member.pin || '').trim();
+
+    let credentialFields: Partial<StaffMember> = {
+      pin: '',
+      pinHash: '',
+      pinSalt: ''
+    };
+
+    if (hasAccess) {
+      const check = validatePinFormat(rawPin);
+      if (!check.valid) {
+        throw new Error(check.message || 'Debes asignar una clave de 4 a 8 caracteres.');
+      }
+      const { pinHash, pinSalt } = await createPinHashRecord(rawPin);
+      credentialFields = {
+        pin: '',
+        pinHash,
+        pinSalt,
+        pinUpdatedAt: new Date().toISOString(),
+        pinUpdatedBy: MASTER_ADMIN_NAME
+      };
+    }
+
+    const payload: StaffMember = {
+      ...member,
+      ...credentialFields,
+      id: newId,
+      nombre: member.nombre.trim().toUpperCase(),
+      activo: member.activo !== false,
+      tieneAccesoSistema: hasAccess,
+      soloNomina: !hasAccess
+    };
+
+    await setDoc(doc(db, 'staff', newId), cleanUndefined(payload));
   };
 
   const updateStaff = async (id: string, updatedMember: Partial<StaffMember>) => {
@@ -2491,12 +2720,84 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
       const current = staff.find(m => m.id === id);
       if (!current) return;
 
-      const updated = { ...current, ...updatedMember };
+      const isMaster = isMasterAdminUser(currentUser);
+
+      // Si NO es Administrador Maestro, bloquear estrictamente cualquier cambio de usuario, perfil, rol, estado o contraseña
+      let sanitizedUpdate: Partial<StaffMember> = { ...updatedMember };
+      if (!isMaster) {
+        const restrictedKeys: Array<keyof StaffMember> = [
+          'nombre',
+          'rol',
+          'pin',
+          'pinHash',
+          'pinSalt',
+          'pinUpdatedAt',
+          'pinUpdatedBy',
+          'tieneAccesoSistema',
+          'soloNomina',
+          'activo',
+          'esPartner',
+          'nombreEmpresa'
+        ];
+        restrictedKeys.forEach((k) => {
+          delete sanitizedUpdate[k];
+        });
+        if (Object.keys(sanitizedUpdate).length === 0) {
+          throw new Error('Acceso denegado: solo la cuenta ADMINISTRADOR MAESTRO puede modificar usuarios, perfiles o contraseñas.');
+        }
+      } else {
+        if (sanitizedUpdate.nombre && isReservedMasterName(sanitizedUpdate.nombre)) {
+          throw new Error('El nombre seleccionado está reservado exclusivamente para el Administrador Maestro.');
+        }
+
+        const nextHasAccess =
+          sanitizedUpdate.tieneAccesoSistema !== undefined
+            ? sanitizedUpdate.tieneAccesoSistema
+            : sanitizedUpdate.soloNomina !== undefined
+              ? !sanitizedUpdate.soloNomina
+              : (current.tieneAccesoSistema ?? (Boolean(current.pinHash || current.pin) && current.soloNomina !== true));
+
+        const incomingPin = typeof sanitizedUpdate.pin === 'string' ? sanitizedUpdate.pin.trim() : '';
+
+        if (!nextHasAccess) {
+          // Si se revoca acceso al sistema, limpiar credenciales inmediatamente
+          sanitizedUpdate.pin = '';
+          sanitizedUpdate.pinHash = '';
+          sanitizedUpdate.pinSalt = '';
+          sanitizedUpdate.tieneAccesoSistema = false;
+          sanitizedUpdate.soloNomina = true;
+          sanitizedUpdate.pinUpdatedAt = new Date().toISOString();
+          sanitizedUpdate.pinUpdatedBy = MASTER_ADMIN_NAME;
+        } else if (incomingPin.length > 0) {
+          // Nueva clave ingresada por el Administrador Maestro -> cifrar con salt y borrar texto plano
+          const check = validatePinFormat(incomingPin);
+          if (!check.valid) {
+            throw new Error(check.message || 'La clave debe tener entre 4 y 8 caracteres.');
+          }
+          const { pinHash, pinSalt } = await createPinHashRecord(incomingPin);
+          sanitizedUpdate.pin = '';
+          sanitizedUpdate.pinHash = pinHash;
+          sanitizedUpdate.pinSalt = pinSalt;
+          sanitizedUpdate.pinUpdatedAt = new Date().toISOString();
+          sanitizedUpdate.pinUpdatedBy = MASTER_ADMIN_NAME;
+          sanitizedUpdate.tieneAccesoSistema = true;
+          sanitizedUpdate.soloNomina = false;
+        } else {
+          // No se ingresó clave nueva -> preservar credenciales existentes sin sobrescribirlas
+          delete sanitizedUpdate.pin;
+          delete sanitizedUpdate.pinHash;
+          delete sanitizedUpdate.pinSalt;
+          delete sanitizedUpdate.pinUpdatedAt;
+          delete sanitizedUpdate.pinUpdatedBy;
+        }
+      }
+
+      const updated: StaffMember = { ...current, ...sanitizedUpdate };
       await setDoc(doc(db, 'staff', id), cleanUndefined(updated));
 
-      if (updatedMember.nombre && updatedMember.nombre.trim() !== current.nombre.trim()) {
+      if (isMaster && sanitizedUpdate.nombre && sanitizedUpdate.nombre.trim() !== current.nombre.trim()) {
         const oldName = current.nombre.trim();
-        const newName = updatedMember.nombre.trim();
+        const newName = sanitizedUpdate.nombre.trim();
 
         // 1. Update sales
         const salesToUpdate = sales.filter(s => s.vendedor === oldName);
@@ -2529,10 +2830,12 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
         }
       }
 
-      if (currentUser && currentUser.nombre === current.nombre) {
-        const updatedUserSession = { 
-          nombre: updated.nombre, 
-          rol: updated.rol 
+      if (currentUser && !isMasterAdminUser(currentUser) && currentUser.nombre === current.nombre) {
+        const updatedUserSession: AuthSessionUser = {
+          ...currentUser,
+          id: updated.id,
+          nombre: updated.nombre,
+          rol: updated.rol as StaffRole
         };
         setCurrentUser(updatedUserSession);
         safeSessionStorage.setItem('mdf_session', JSON.stringify(updatedUserSession));
@@ -2540,12 +2843,45 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
 
     } catch (error) {
       console.error("Error updating staff member:", error);
+      throw error;
     }
   };
 
-  const removeStaff = (id: string) => {
-    deleteDoc(doc(db, 'staff', id));
+  const removeStaff = async (id: string) => {
+    if (!isMasterAdminUser(currentUser)) {
+      throw new Error('Acceso denegado: solo la cuenta ADMINISTRADOR MAESTRO puede eliminar usuarios.');
+    }
+    await deleteDoc(doc(db, 'staff', id));
   };
+
+  const migrateLegacyStaffPins = useCallback(async (): Promise<number> => {
+    if (!isMasterAdminUser(currentUser)) {
+      throw new Error('Solo la cuenta ADMINISTRADOR MAESTRO puede migrar y cifrar las contraseñas.');
+    }
+
+    const legacyMembers = staff.filter(m => isLegacyPlaintextPin(m));
+    if (legacyMembers.length === 0) return 0;
+
+    const batch = writeBatch(db);
+    for (const member of legacyMembers) {
+      const rawPin = (member.pin || '').trim();
+      if (!rawPin) continue;
+      const { pinHash, pinSalt } = await createPinHashRecord(rawPin);
+      batch.set(
+        doc(db, 'staff', member.id),
+        cleanUndefined({
+          ...member,
+          pin: '',
+          pinHash,
+          pinSalt,
+          pinUpdatedBy: MASTER_ADMIN_NAME
+        })
+      );
+    }
+
+    await batch.commit();
+    return legacyMembers.length;
+  }, [currentUser, staff]);
 
   const addCustomer = (customer: Omit<Customer, 'id' | 'lastContacted' | 'notas'>) => {
     const newId = Math.random().toString(36).substr(2, 9);
@@ -3962,7 +4298,7 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
 
   return (
     <StoreContext.Provider value={{
-      currentUser, login, logout, settings, updateSettings, playSound,
+      currentUser, isMasterAdmin, masterSecurity, login, logout, verifyMasterPin, updateMasterPin, verifyStaffPin, migrateLegacyStaffPins, settings, updateSettings, playSound,
       sales, stock, staff, customers, purchases, carriers, adjustments, coupons, addSale, reassignDuplicateSaleNumber, updateSale, markAsSent, revertDispatchToPending, setSaleDispatchStatus, markDepartureNotificationAsSent, triggerDispatchWebhook, testDispatchWebhook, updateDispatchStatus, updateDispatchItems, assignCarrier, assignAgency, autoAssignPendingCarriers, refreshSales, addCarrier, removeCarrier, addAdjustment, removeAdjustment, addCoupon, redeemCoupon, redeemCouponByCode, deleteCoupon, cheques, addCheque, markChequeAsPaid, deleteCheque, clearAllSales, clearAllStock,
       incidents, addIncident, updateIncident, addIncidentHistoryEvent, addIncidentComment, addIncidentAttachment, deleteIncident,
       addStockItem, updateStockItem, togglePromocion, removeStockItem, bulkAddStock, fixDuplicateStock, fixDuplicateStockByName, purgeUnusedStock, resetToMasterStock, addStaff, updateStaff, removeStaff, addCustomer, updateCustomer, removeCustomer, deleteSale, deleteAllSales,

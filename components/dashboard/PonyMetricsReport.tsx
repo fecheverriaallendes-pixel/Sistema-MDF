@@ -62,23 +62,10 @@ export const PonyMetricsReport: React.FC<PonyMetricsReportProps> = ({
   stock,
   currentUser
 }) => {
-  const { playSound } = useStore();
+  const { playSound, isMasterAdmin, verifyMasterPin } = useStore();
 
   // Authentication & Master Permission State
-  const isMasterAccount = useMemo(() => {
-    if (!currentUser) return false;
-    const name = (currentUser.nombre || '').trim().toUpperCase();
-    const id = (currentUser.id || '').trim().toLowerCase();
-    const role = currentUser.rol;
-
-    return (
-      id === 'master' ||
-      name === 'ADMINISTRADOR MAESTRO' ||
-      name.includes('ADMINISTRADOR MAESTRO') ||
-      name === 'MASTER' ||
-      (role === StaffRole.ADMIN && name.includes('MAESTRO'))
-    );
-  }, [currentUser]);
+  const isMasterAccount = isMasterAdmin;
 
   const [unlockedWithPin, setUnlockedWithPin] = useState<boolean>(false);
   const [pinInput, setPinInput] = useState<string>('');
@@ -658,15 +645,16 @@ export const PonyMetricsReport: React.FC<PonyMetricsReportProps> = ({
   }, [dateFilteredPonySales]);
 
   // Manejo del PIN Maestro
-  const handlePinSubmit = (e: React.FormEvent) => {
+  const handlePinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pinInput === '2024') {
+    if (await verifyMasterPin(pinInput)) {
       playSound('success');
       setUnlockedWithPin(true);
       setPinError(null);
+      setPinInput('');
     } else {
-      playSound('error');
-      setPinError('PIN Maestro incorrecto. Acceso denegado.');
+      playSound('click');
+      setPinError('Clave Maestra incorrecta. Acceso denegado.');
     }
   };
 

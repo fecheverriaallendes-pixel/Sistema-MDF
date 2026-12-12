@@ -148,7 +148,11 @@ export interface StaffMember {
   id: string;
   nombre: string;
   rol: StaffRole | string;
-  pin?: string;
+  pin?: string; // Legado (se limpia automáticamente al migrar o actualizar la clave)
+  pinHash?: string; // Hash SHA-256 con salt de la clave/PIN
+  pinSalt?: string; // Salt aleatorio único por usuario
+  pinUpdatedAt?: string; // ISO timestamp del último cambio de clave
+  pinUpdatedBy?: string; // Siempre ADMINISTRADOR MAESTRO
   activo: boolean;
   tieneAccesoSistema?: boolean; // true: Usuario con login y PIN; false: Personal de nómina (bodegueros, choferes, peonetas, etc.)
   soloNomina?: boolean;

@@ -136,6 +136,36 @@
         "createdAt": { "type": "string" }
       },
       "required": ["numeroVenta", "saleId"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Staff user profile with role, system access flags, and salted SHA-256 PIN hash managed exclusively by Administrador Maestro",
+      "type": "object",
+      "properties": {
+        "nombre": { "type": "string", "maxLength": 120 },
+        "rol": { "type": "string", "maxLength": 80 },
+        "activo": { "type": "boolean" },
+        "tieneAccesoSistema": { "type": "boolean" },
+        "soloNomina": { "type": "boolean" },
+        "pinHash": { "type": "string", "maxLength": 128 },
+        "pinSalt": { "type": "string", "maxLength": 64 },
+        "pinUpdatedAt": { "type": "string" },
+        "pinUpdatedBy": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["nombre", "rol", "activo"]
+    },
+    "MasterSecurityConfig": {
+      "title": "MasterSecurityConfig",
+      "description": "Salted SHA-256 hash configuration for the Administrador Maestro account key",
+      "type": "object",
+      "properties": {
+        "pinHash": { "type": "string", "maxLength": 128 },
+        "pinSalt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string" },
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "isCustomPin": { "type": "boolean" }
+      },
+      "required": ["pinHash", "pinSalt", "updatedAt", "updatedBy", "isCustomPin"]
     }
   },
   "firestore": {
@@ -193,6 +223,14 @@
     },
     "/payroll_records/{recordId}": {
       "description": "Weekly payroll settlement records and receipts"
+    },
+    "/staff/{staffId}": {
+      "schema": { "$ref": "StaffMember" },
+      "description": "Staff accounts, profiles, roles, and encrypted access credentials managed exclusively by Administrador Maestro"
+    },
+    "/config/master_security": {
+      "schema": { "$ref": "MasterSecurityConfig" },
+      "description": "Encrypted master administrator key metadata"
     }
   }
 }

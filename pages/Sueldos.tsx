@@ -75,6 +75,7 @@ export default function Sueldos() {
   const {
     sales,
     staff,
+    isMasterAdmin,
     addStaff,
     updateStaff,
     removeStaff,
@@ -2478,16 +2479,22 @@ export default function Sueldos() {
               </p>
             </div>
 
-            <button
-              onClick={() => {
-                setEditingStaff(null);
-                setIsStaffModalOpen(true);
-                playSound('click');
-              }}
-              className="flex items-center gap-2 px-5 py-3 bg-slate-900 hover:bg-black text-white rounded-2xl font-black text-xs uppercase tracking-wider transition-all shadow-lg active:scale-95"
-            >
-              <PlusCircle size={16} /> + Agregar Trabajador
-            </button>
+            {isMasterAdmin ? (
+              <button
+                onClick={() => {
+                  setEditingStaff(null);
+                  setIsStaffModalOpen(true);
+                  playSound('click');
+                }}
+                className="flex items-center gap-2 px-5 py-3 bg-slate-900 hover:bg-black text-white rounded-2xl font-black text-xs uppercase tracking-wider transition-all shadow-lg active:scale-95"
+              >
+                <PlusCircle size={16} /> + Agregar Trabajador
+              </button>
+            ) : (
+              <div className="px-4 py-2.5 bg-amber-50 text-amber-800 border border-amber-200 rounded-2xl text-[10px] font-black uppercase tracking-wider">
+                Altas, bajas y claves: Solo Administrador Maestro
+              </div>
+            )}
           </div>
 
           {/* Grid de Fichas de Trabajadores */}
@@ -2525,21 +2532,23 @@ export default function Sueldos() {
                         playSound('click');
                       }}
                       className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
-                      title="Editar ficha"
+                      title={isMasterAdmin ? 'Editar ficha y perfil' : 'Editar sueldo y datos bancarios'}
                     >
                       <Edit2 size={15} />
                     </button>
-                    <button
-                      onClick={async () => {
-                        if (confirm(`¿Eliminar de nómina al trabajador ${member.nombre}?`)) {
-                          await removeStaff(member.id);
-                        }
-                      }}
-                      className="p-1.5 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-                      title="Eliminar trabajador"
-                    >
-                      <Trash2 size={15} />
-                    </button>
+                    {isMasterAdmin && (
+                      <button
+                        onClick={async () => {
+                          if (confirm(`¿Eliminar de nómina al trabajador ${member.nombre}?`)) {
+                            await removeStaff(member.id);
+                          }
+                        }}
+                        className="p-1.5 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                        title="Eliminar trabajador"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -2753,6 +2762,7 @@ export default function Sueldos() {
           isOpen={isStaffModalOpen}
           onClose={() => setIsStaffModalOpen(false)}
           staff={editingStaff}
+          canManageAccessAndProfile={isMasterAdmin}
           onSave={async staffData => {
             if (editingStaff) {
               await updateStaff(editingStaff.id, staffData);

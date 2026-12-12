@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { X, User, Building, CreditCard, DollarSign, Phone, Mail, FileText, CheckCircle2, ShieldCheck, Key, Users, Truck } from 'lucide-react';
+import { X, User, Building, CreditCard, DollarSign, Phone, Mail, FileText, CheckCircle2, ShieldCheck, Key, Users, Truck, Lock } from 'lucide-react';
 import { StaffMember, StaffRole } from '../../types';
+import { hasConfiguredPin, validatePinFormat } from '../../utils/authSecurity';
 
 interface TrabajadorModalProps {
   isOpen: boolean;
   onClose: () => void;
   staff?: StaffMember | null;
+  canManageAccessAndProfile?: boolean;
   onSave: (staffData: Partial<StaffMember>) => Promise<void>;
 }
 
@@ -52,6 +54,7 @@ export default function TrabajadorModal({
   isOpen,
   onClose,
   staff,
+  canManageAccessAndProfile = false,
   onSave
 }: TrabajadorModalProps) {
   const [nombre, setNombre] = useState('');
@@ -76,8 +79,9 @@ export default function TrabajadorModal({
     if (staff) {
       setNombre(staff.nombre || '');
       setRol(staff.rol || StaffRole.OPERARIO_BODEGA);
-      setTieneAccesoSistema(staff.tieneAccesoSistema ?? (Boolean(staff.pin) && staff.soloNomina !== true));
-      setPin(staff.pin || '');
+      setTieneAccesoSistema(staff.tieneAccesoSistema ?? (hasConfiguredPin(staff) && staff.soloNomina !== true));
+      // Nunca precargar PIN en texto plano
+      setPin('');
       setRut(staff.rut || '');
       setSueldoBaseSemanal(staff.sueldoBaseSemanal !== undefined ? String(staff.sueldoBaseSemanal) : '120000');
       setBanco(staff.banco || 'BancoEstado (Cuenta RUT)');
@@ -113,6 +117,7 @@ export default function TrabajadorModal({
   if (!isOpen) return null;
 
   const handleRoleChange = (newRole: string) => {
+    if (!canManageAccessAndProfile) return;
     setRol(newRole);
     const matched = ROLES_LIST.find(r => r.value === newRole);
     if (!staff && matched) {
@@ -122,24 +127,39 @@ export default function TrabajadorModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nombre.trim()) {
-      alert('Por favor ingresa el nombre del trabajador.');
+    if (!canManageAccessAndProfile && !staff) {
+      alert('Solo la cuenta ADMINISTRADOR MAESTRO puede registrar nuevos usuarios o colaboradores.');
       return;
     }
 
-    if (tieneAccesoSistema && !pin.trim()) {
-      alert('Si el usuario tiene acceso al sistema, debes asignarle un PIN de 4 dígitos.');
-      return;
+    if (canManageAccessAndProfile) {
+      if (!nombre.trim()) {
+        alert('Por favor ingresa el nombre del trabajador.');
+        return;
+      }
+
+      if (tieneAccesoSistema) {
+        const alreadyHasPin = staff ? hasConfiguredPin(staff) : false;
+        const cleanPin = pin.trim();
+        if (!staff || !alreadyHasPin) {
+          const check = validatePinFormat(cleanPin);
+          if (!check.valid) {
+            alert(check.message || 'Debes asignarle una clave de 4 a 8 caracteres.');
+            return;
+          }
+        } else if (cleanPin.length > 0) {
+          const check = validatePinFormat(cleanPin);
+          if (!check.valid) {
+            alert(check.message || 'La clave debe tener entre 4 y 8 caracteres.');
+            return;
+          }
+        }
+      }
     }
 
     setIsSaving(true);
     try {
-      await onSave({
-        nombre: nombre.trim().toUpperCase(),
-        rol,
-        tieneAccesoSistema,
-        soloNomina: !tieneAccesoSistema,
-        pin: tieneAccesoSistema ? pin.trim() : '',
+      const payrollFields: Partial<StaffMember> = {
         rut: rut.trim(),
         sueldoBaseSemanal: Number(sueldoBaseSemanal) || 0,
         banco,
@@ -150,9 +170,22 @@ export default function TrabajadorModal({
         tarifaDescargaCamion: Number(tarifaDescargaCamion) || 0,
         tarifaCargaCamion: Number(tarifaCargaCamion) || 0,
         tarifaReenfardado: Number(tarifaReenfardado) || 0,
-        tarifaFlete: Number(tarifaFlete) || 0,
-        activo
-      });
+        tarifaFlete: Number(tarifaFlete) || 0
+      };
+
+      const payload: Partial<StaffMember> = canManageAccessAndProfile
+        ? {
+            ...payrollFields,
+            nombre: nombre.trim().toUpperCase(),
+            rol,
+            tieneAccesoSistema,
+            soloNomina: !tieneAccesoSistema,
+            activo,
+            ...(tieneAccesoSistema && pin.trim().length > 0 ? { pin: pin.trim() } : {})
+          }
+        : payrollFields;
+
+      await onSave(payload);
       onClose();
     } catch (err: any) {
       console.error('Error al guardar trabajador:', err);
@@ -191,71 +224,88 @@ export default function TrabajadorModal({
         {/* Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-6 max-h-[80vh] overflow-y-auto">
           
-          {/* TIPO DE PERFIL: ACCESO SISTEMA VS SOLO NÓMINA */}
-          <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-3">
-            <label className="block text-[11px] font-black text-slate-700 uppercase tracking-widest">
-              Modalidad de Integración en la Empresa
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setTieneAccesoSistema(false)}
-                className={`p-3.5 rounded-2xl border text-left flex items-start gap-3 transition-all ${
-                  !tieneAccesoSistema
-                    ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/20'
-                    : 'bg-white border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <div className={`p-2 rounded-xl mt-0.5 ${!tieneAccesoSistema ? 'bg-emerald-500 text-white' : 'bg-slate-100 text-slate-500'}`}>
-                  <Truck size={18} />
-                </div>
-                <div>
-                  <p className="text-xs font-black text-slate-900 uppercase">Solo Nómina / Operativo</p>
-                  <p className="text-[10px] text-slate-500 font-medium mt-0.5">
-                    Bodegueros, choferes, peonetas. <strong className="text-emerald-700">Sin acceso ni PIN al sistema.</strong>
-                  </p>
-                </div>
-              </button>
+          {/* TIPO DE PERFIL: ACCESO SISTEMA VS SOLO NÓMINA (SOLO ADMINISTRADOR MAESTRO) */}
+          {canManageAccessAndProfile ? (
+            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-3">
+              <label className="block text-[11px] font-black text-slate-700 uppercase tracking-widest">
+                Modalidad de Integración en la Empresa
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setTieneAccesoSistema(false)}
+                  className={`p-3.5 rounded-2xl border text-left flex items-start gap-3 transition-all ${
+                    !tieneAccesoSistema
+                      ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/20'
+                      : 'bg-white border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  <div className={`p-2 rounded-xl mt-0.5 ${!tieneAccesoSistema ? 'bg-emerald-500 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                    <Truck size={18} />
+                  </div>
+                  <div>
+                    <p className="text-xs font-black text-slate-900 uppercase">Solo Nómina / Operativo</p>
+                    <p className="text-[10px] text-slate-500 font-medium mt-0.5">
+                      Bodegueros, choferes, peonetas. <strong className="text-emerald-700">Sin acceso ni clave al sistema.</strong>
+                    </p>
+                  </div>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setTieneAccesoSistema(true)}
-                className={`p-3.5 rounded-2xl border text-left flex items-start gap-3 transition-all ${
-                  tieneAccesoSistema
-                    ? 'bg-slate-900 text-white border-slate-900 ring-2 ring-slate-900/20'
-                    : 'bg-white border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <div className={`p-2 rounded-xl mt-0.5 ${tieneAccesoSistema ? 'bg-emerald-400 text-slate-900' : 'bg-slate-100 text-slate-500'}`}>
-                  <ShieldCheck size={18} />
-                </div>
-                <div>
-                  <p className={`text-xs font-black uppercase ${tieneAccesoSistema ? 'text-white' : 'text-slate-900'}`}>
-                    Usuario del Sistema
-                  </p>
-                  <p className={`text-[10px] font-medium mt-0.5 ${tieneAccesoSistema ? 'text-slate-300' : 'text-slate-500'}`}>
-                    Vendedoras, administradores. Ingresan con su <strong>PIN de 4 dígitos</strong>.
-                  </p>
-                </div>
-              </button>
-            </div>
-
-            {tieneAccesoSistema && (
-              <div className="pt-2 animate-in fade-in slide-in-from-top-1 duration-200">
-                <label className="block text-[10px] font-black text-slate-600 uppercase tracking-widest mb-1.5 flex items-center gap-1.5">
-                  <Key size={12} className="text-emerald-600" /> PIN de Acceso al Sistema (4 dígitos) *
-                </label>
-                <input
-                  type="password"
-                  maxLength={4}
-                  placeholder="••••"
-                  value={pin}
-                  onChange={e => setPin(e.target.value)}
-                  className="w-48 px-4 py-2.5 bg-white border-2 border-slate-300 rounded-xl text-center text-lg font-black tracking-widest text-slate-900 focus:border-emerald-500 outline-none"
-                />
+                <button
+                  type="button"
+                  onClick={() => setTieneAccesoSistema(true)}
+                  className={`p-3.5 rounded-2xl border text-left flex items-start gap-3 transition-all ${
+                    tieneAccesoSistema
+                      ? 'bg-slate-900 text-white border-slate-900 ring-2 ring-slate-900/20'
+                      : 'bg-white border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  <div className={`p-2 rounded-xl mt-0.5 ${tieneAccesoSistema ? 'bg-emerald-400 text-slate-900' : 'bg-slate-100 text-slate-500'}`}>
+                    <ShieldCheck size={18} />
+                  </div>
+                  <div>
+                    <p className={`text-xs font-black uppercase ${tieneAccesoSistema ? 'text-white' : 'text-slate-900'}`}>
+                      Usuario del Sistema
+                    </p>
+                    <p className={`text-[10px] font-medium mt-0.5 ${tieneAccesoSistema ? 'text-slate-300' : 'text-slate-500'}`}>
+                      Vendedoras, administradores. Ingresan con su <strong>clave cifrada</strong>.
+                    </p>
+                  </div>
+                </button>
               </div>
-            )}
-          </div>
+
+              {tieneAccesoSistema && (
+                <div className="pt-2 animate-in fade-in slide-in-from-top-1 duration-200">
+                  <label className="block text-[10px] font-black text-slate-600 uppercase tracking-widest mb-1.5 flex items-center gap-1.5">
+                    <Key size={12} className="text-emerald-600" />
+                    {staff && hasConfiguredPin(staff)
+                      ? 'Nueva Clave / PIN (opcional — dejar vacío para mantener la actual)'
+                      : 'Clave / PIN de Acceso al Sistema (4 a 8 caracteres) *'}
+                  </label>
+                  <input
+                    type="password"
+                    maxLength={8}
+                    placeholder={staff && hasConfiguredPin(staff) ? 'Mantener clave actual' : '••••'}
+                    value={pin}
+                    onChange={e => setPin(e.target.value)}
+                    className="w-64 px-4 py-2.5 bg-white border-2 border-slate-300 rounded-xl text-center text-base font-black tracking-widest text-slate-900 focus:border-emerald-500 outline-none"
+                  />
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="bg-amber-50/80 p-4 rounded-2xl border border-amber-200 flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-amber-100 text-amber-700 shrink-0">
+                <Lock size={16} />
+              </div>
+              <div className="text-xs text-amber-900 leading-relaxed">
+                <p className="font-black uppercase text-[10px] tracking-wider">Perfil, Rol y Contraseña Protegidos</p>
+                <p className="font-medium mt-0.5">
+                  Solo la cuenta <strong>ADMINISTRADOR MAESTRO</strong> puede modificar el nombre, perfil/rol, acceso al sistema o contraseña. Aquí puedes actualizar datos bancarios, sueldo base y tarifas de nómina.
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Datos Personales */}
           <div className="space-y-4">
@@ -270,11 +320,12 @@ export default function TrabajadorModal({
                 </label>
                 <input
                   required
+                  disabled={!canManageAccessAndProfile}
                   type="text"
                   placeholder="Ej: Juan Pérez González"
                   value={nombre}
                   onChange={e => setNombre(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-900 focus:bg-white focus:border-emerald-500 outline-none text-sm uppercase"
+                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-900 focus:bg-white focus:border-emerald-500 outline-none text-sm uppercase disabled:opacity-60 disabled:cursor-not-allowed"
                 />
               </div>
 
@@ -283,9 +334,10 @@ export default function TrabajadorModal({
                   Cargo / Rol en Empresa *
                 </label>
                 <select
+                  disabled={!canManageAccessAndProfile}
                   value={rol}
                   onChange={e => handleRoleChange(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-800 focus:bg-white focus:border-emerald-500 outline-none text-sm"
+                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-800 focus:bg-white focus:border-emerald-500 outline-none text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {ROLES_LIST.map(r => (
                     <option key={r.value} value={r.value}>
@@ -329,8 +381,9 @@ export default function TrabajadorModal({
                 </label>
                 <button
                   type="button"
-                  onClick={() => setActivo(!activo)}
-                  className={`w-full py-3 rounded-2xl font-black text-xs uppercase tracking-wider border transition-all ${
+                  disabled={!canManageAccessAndProfile}
+                  onClick={() => canManageAccessAndProfile && setActivo(!activo)}
+                  className={`w-full py-3 rounded-2xl font-black text-xs uppercase tracking-wider border transition-all disabled:opacity-60 disabled:cursor-not-allowed ${
                     activo
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
                       : 'bg-red-50 text-red-700 border-red-300'

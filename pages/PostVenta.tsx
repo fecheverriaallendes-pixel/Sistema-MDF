@@ -48,6 +48,8 @@ export default function PostVenta() {
     deleteCoupon, 
     currentUser, 
     staff,
+    verifyMasterPin,
+    verifyStaffPin,
     sales,
     stock,
     incidents,
@@ -125,8 +127,10 @@ export default function PostVenta() {
   // Active admins for PIN override
   const admins = useMemo(() => {
     return [
-      { id: 'master', nombre: 'ADMINISTRADOR MAESTRO', pin: '2024', rol: StaffRole.ADMIN },
-      ...(staff || []).filter(u => u.rol === StaffRole.ADMIN && u.activo)
+      { id: 'master', nombre: 'ADMINISTRADOR MAESTRO', rol: StaffRole.ADMIN, isMaster: true as const },
+      ...(staff || [])
+        .filter(u => u.rol === StaffRole.ADMIN && u.activo && u.tieneAccesoSistema !== false && !u.soloNomina)
+        .map(u => ({ ...u, isMaster: false as const }))
     ];
   }, [staff]);
 
@@ -465,7 +469,7 @@ export default function PostVenta() {
     }
   };
 
-  const handleAuthSubmit = (e: React.FormEvent) => {
+  const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const admin = admins.find(a => a.id === authModal.selectedAdminId);
     if (!admin) {
@@ -473,7 +477,11 @@ export default function PostVenta() {
       return;
     }
 
-    if (admin.pin !== authModal.pin) {
+    const validPin = admin.isMaster
+      ? await verifyMasterPin(authModal.pin)
+      : await verifyStaffPin(admin, authModal.pin);
+
+    if (!validPin) {
       setAuthModal(prev => ({ ...prev, error: "Código PIN de seguridad incorrecto" }));
       return;
     }
@@ -2133,10 +2141,10 @@ export default function PostVenta() {
                 <input 
                   type="password" 
                   placeholder="••••" 
-                  maxLength={4}
+                  maxLength={8}
                   value={authModal.pin}
                   onChange={e => setAuthModal(prev => ({ ...prev, pin: e.target.value }))}
-                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-2xl text-lg font-black text-center tracking-[1em] focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none transition-all placeholder:tracking-normal placeholder:font-normal"
+                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-2xl text-lg font-black text-center tracking-[0.5em] focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none transition-all placeholder:tracking-normal placeholder:font-normal"
                 />
               </div>
             </div>

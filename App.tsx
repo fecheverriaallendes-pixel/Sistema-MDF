@@ -50,7 +50,7 @@ import { isLautaroOrFardolandia } from './utils/partnerUtils';
 
 const Sidebar = ({ isOpen, toggle }: { isOpen: boolean; toggle: () => void }) => {
   const location = useLocation();
-  const { currentUser, logout, playSound } = useStore();
+  const { currentUser, isMasterAdmin, logout, playSound } = useStore();
   
   if (!currentUser) return null;
 
@@ -118,7 +118,9 @@ const Sidebar = ({ isOpen, toggle }: { isOpen: boolean; toggle: () => void }) =>
           <div className="bg-slate-800/50 p-4 rounded-3xl border border-slate-700/50">
             <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1">Usuario Activo</p>
             <p className="text-xs font-black text-white truncate uppercase">{currentUser.nombre}</p>
-            <p className="text-[8px] text-emerald-500 font-black uppercase mt-0.5">{currentUser.rol}</p>
+            <p className={`text-[8px] font-black uppercase mt-0.5 ${isMasterAdmin ? 'text-amber-400' : 'text-emerald-500'}`}>
+              {isMasterAdmin ? 'Control Maestro Exclusivo' : currentUser.rol}
+            </p>
           </div>
           <button 
             onClick={() => { logout(); window.location.hash = '#/'; }}
