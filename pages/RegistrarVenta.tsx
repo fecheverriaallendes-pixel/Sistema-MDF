@@ -63,7 +63,7 @@ export default function RegistrarVenta() {
   const [foundClientFeedback, setFoundClientFeedback] = useState<string | null>(null);
   const [detectedClientConflict, setDetectedClientConflict] = useState<UnifiedClient | null>(null);
   const [items, setItems] = useState<{codigoFardo: string, cantidad: number, valorUnitario: number, esManual?: boolean, tipoComision?: CommissionType, esMayorista?: boolean, precioStockReferencia?: number, esPromoPorPrecio?: boolean}[]>([]);
-  const [newItem, setNewItem] = useState({codigoFardo: '', cantidad: 1, valorUnitario: 0, esManual: false, tipoComision: CommissionType.FARDO_NORMAL});
+  const [newItem, setNewItem] = useState({codigoFardo: '', cantidad: 1, valorUnitario: 0, esManual: false});
   const [viewingFichaItem, setViewingFichaItem] = useState<StockItem | null>(null);
 
   const unifiedClients = useMemo(() => {
@@ -74,20 +74,11 @@ export default function RegistrarVenta() {
     setEsMayorista(active);
     playSound('click');
     if (active) {
-      setNewItem(prev => {
-        const res = resolveCommissionForSaleEntry({
-          codigo: prev.codigoFardo,
-          valorUnitario: prev.valorUnitario,
-          esMayorista: true,
-          stock,
-          checkStockPromoFlag: true
-        });
-        return { ...prev, tipoComision: res.tipoComision };
-      });
       setItems(prev => prev.map(it => {
         const res = resolveCommissionForSaleEntry({
           codigo: it.codigoFardo,
           valorUnitario: it.valorUnitario,
+          cantidad: it.cantidad,
           esMayorista: true,
           stock,
           checkStockPromoFlag: true
@@ -96,6 +87,7 @@ export default function RegistrarVenta() {
           ...it,
           tipoComision: res.tipoComision,
           esMayorista: res.tipoComision === CommissionType.MAYORISTA,
+          precioStockReferencia: res.referenceStockPrice,
           esPromoPorPrecio: res.isAutoPromoByPrice
         };
       }));
@@ -111,31 +103,25 @@ export default function RegistrarVenta() {
         return { ...prev, tipoComision: res.tipoComision };
       });
     } else {
-      const getStandardCommission = (codigo?: string, valorUnitario?: number, variante?: string) => {
+      const getStandardCommission = (codigo?: string, valorUnitario?: number, variante?: string, cantidad?: number) => {
         return resolveCommissionForSaleEntry({
           codigo,
           variante,
           valorUnitario,
+          cantidad,
           esMayorista: false,
           stock,
           checkStockPromoFlag: true
         });
       };
-      setNewItem(prev => ({
-        ...prev,
-        tipoComision: getStandardCommission(prev.codigoFardo, prev.valorUnitario).tipoComision
-      }));
       setItems(prev => prev.map(it => {
-        const resolved = getStandardCommission(it.codigoFardo, it.valorUnitario);
+        const resolved = getStandardCommission(it.codigoFardo, it.valorUnitario, undefined, it.cantidad);
         return {
           ...it,
           esMayorista: false,
-          tipoComision: it.tipoComision === CommissionType.MAYORISTA
-            ? resolved.tipoComision
-            : it.tipoComision,
-          esPromoPorPrecio: it.tipoComision === CommissionType.MAYORISTA
-            ? resolved.isAutoPromoByPrice
-            : it.esPromoPorPrecio
+          tipoComision: resolved.tipoComision,
+          precioStockReferencia: resolved.referenceStockPrice,
+          esPromoPorPrecio: resolved.isAutoPromoByPrice
         };
       }));
       setFormData(prev => ({
@@ -306,7 +292,7 @@ export default function RegistrarVenta() {
     });
     
     if (isNotaVenta) {
-      setNewItem(prev => ({...prev, codigoFardo: uppercaseCode, valorUnitario: price, tipoComision: resolved.tipoComision, esManual}));
+      setNewItem(prev => ({...prev, codigoFardo: uppercaseCode, valorUnitario: price, esManual}));
     } else {
       setFormData(prev => ({
           ...prev, 
@@ -322,20 +308,10 @@ export default function RegistrarVenta() {
   const handleUnitPriceChange = (rawValue: string, isNotaVenta: boolean) => {
     const numericPrice = rawValue === '' ? 0 : Number(rawValue);
     if (isNotaVenta) {
-      setNewItem(prev => {
-        const resolved = resolveCommissionForSaleEntry({
-          codigo: prev.codigoFardo,
-          valorUnitario: numericPrice,
-          esMayorista,
-          stock,
-          checkStockPromoFlag: true
-        });
-        return {
-          ...prev,
-          valorUnitario: numericPrice,
-          tipoComision: resolved.tipoComision
-        };
-      });
+      setNewItem(prev => ({
+        ...prev,
+        valorUnitario: numericPrice
+      }));
     } else {
       setFormData(prev => {
         const resolved = resolveCommissionForSaleEntry({
@@ -435,7 +411,6 @@ export default function RegistrarVenta() {
       ? items.map(item => {
           const itemResolved = resolveCommissionForSaleEntry({
             codigo: item.codigoFardo,
-            requested: item.tipoComision,
             esMayorista,
             valorUnitario: item.valorUnitario,
             cantidad: item.cantidad,
@@ -503,7 +478,7 @@ export default function RegistrarVenta() {
       });
       setItems([]);
       setEsMayorista(false);
-      setNewItem({codigoFardo: '', cantidad: 1, valorUnitario: 0, esManual: false, tipoComision: CommissionType.FARDO_NORMAL});
+      setNewItem({codigoFardo: '', cantidad: 1, valorUnitario: 0, esManual: false});
       
       setTimeout(() => setSuccess(false), 3000);
     } catch (err) {
@@ -535,14 +510,13 @@ export default function RegistrarVenta() {
     () =>
       resolveCommissionForSaleEntry({
         codigo: newItem.codigoFardo,
-        requested: newItem.tipoComision,
         esMayorista,
         valorUnitario: newItem.valorUnitario,
         cantidad: newItem.cantidad || 1,
         stock,
         checkStockPromoFlag: true
       }),
-    [newItem.codigoFardo, newItem.tipoComision, newItem.valorUnitario, newItem.cantidad, esMayorista, stock]
+    [newItem.codigoFardo, newItem.valorUnitario, newItem.cantidad, esMayorista, stock]
   );
   const isJuntaSelected = formData.juntaCompra === 'JUNTA COMPRA';
 
@@ -1036,29 +1010,9 @@ export default function RegistrarVenta() {
               {mode === 'NOTA_VENTA' ? (
                 <div>
                   <div className="flex flex-wrap gap-2">
-                      <input list="stock-suggestions" type="text" className="w-[120px] px-4 py-4 bg-slate-50 border-2 border-slate-100 rounded-[20px] font-black outline-none" placeholder="CODIGO" value={newItem.codigoFardo} onChange={(e) => handleItemCodeChange(e.target.value, true)}/>
-                      <input type="number" className="w-16 px-2 py-4 bg-slate-50 border-2 border-slate-100 rounded-[20px] font-black outline-none" placeholder="CANT" value={newItem.cantidad} onChange={(e) => setNewItem({...newItem, cantidad: Number(e.target.value)})}/>
-                      <input type="number" className={`w-24 px-4 py-4 bg-slate-50 border-2 rounded-[20px] font-black outline-none transition-colors ${notaItemCommissionPreview.isAutoPromoByPrice ? 'border-rose-400 bg-rose-50/60 text-rose-900' : 'border-slate-100'}`} placeholder="VALOR" value={newItem.valorUnitario || ''} onChange={(e) => handleUnitPriceChange(e.target.value, true)}/>
-                      <select
-                        className={`px-4 py-4 border-2 rounded-[20px] font-black outline-none text-[10px] transition-colors ${notaItemCommissionPreview.isAutoPromoByPrice ? 'bg-rose-50 border-rose-300 text-rose-800' : 'bg-slate-50 border-slate-100'}`}
-                        value={notaItemCommissionPreview.isAutoPromoByPrice ? CommissionType.FARDO_PROMO : newItem.tipoComision}
-                        onChange={(e) => {
-                          const nextVal = e.target.value as CommissionType;
-                          if (notaItemCommissionPreview.isAutoPromoByPrice && nextVal === CommissionType.FARDO_NORMAL) {
-                            return;
-                          }
-                          setNewItem({...newItem, tipoComision: nextVal});
-                        }}
-                      >
-                          <option value={CommissionType.FARDO_NORMAL} disabled={notaItemCommissionPreview.isAutoPromoByPrice}>
-                            {notaItemCommissionPreview.isAutoPromoByPrice ? 'FARDO ($3.000) · Bloqueado (< stock)' : 'FARDO ($3.000)'}
-                          </option>
-                          <option value={CommissionType.FARDO_PROMO}>PROMO ($1.500)</option>
-                          <option value={CommissionType.MEDIO_FARDO}>MEDIO ($1.500)</option>
-                          <option value={CommissionType.LOTE}>LOTE ($1.000)</option>
-                          <option value={CommissionType.PACA_GRANDE}>PACA GRANDE ($8.000)</option>
-                          <option value={CommissionType.MAYORISTA}>MAYORISTA ($1.500)</option>
-                      </select>
+                      <input list="stock-suggestions" type="text" className="flex-1 min-w-[120px] px-4 py-4 bg-slate-50 border-2 border-slate-100 rounded-[20px] font-black outline-none uppercase" placeholder="CODIGO" value={newItem.codigoFardo} onChange={(e) => handleItemCodeChange(e.target.value, true)}/>
+                      <input type="number" className="w-20 px-3 py-4 bg-slate-50 border-2 border-slate-100 rounded-[20px] font-black outline-none text-center" placeholder="CANT" value={newItem.cantidad} onChange={(e) => setNewItem({...newItem, cantidad: Number(e.target.value)})}/>
+                      <input type="number" className={`w-32 px-4 py-4 bg-slate-50 border-2 rounded-[20px] font-black outline-none transition-colors ${notaItemCommissionPreview.isAutoPromoByPrice ? 'border-rose-400 bg-rose-50/60 text-rose-900' : 'border-slate-100'}`} placeholder="VALOR" value={newItem.valorUnitario || ''} onChange={(e) => handleUnitPriceChange(e.target.value, true)}/>
                       <button type="button" onClick={() => { 
                           if(newItem.codigoFardo && newItem.cantidad > 0 && newItem.valorUnitario > 0) {
                               const foundStockItem = findStockItemByCode(stock, newItem.codigoFardo);
@@ -1074,7 +1028,6 @@ export default function RegistrarVenta() {
                               }
                               const resolvedItem = resolveCommissionForSaleEntry({
                                 codigo: newItem.codigoFardo,
-                                requested: newItem.tipoComision,
                                 esMayorista,
                                 valorUnitario: newItem.valorUnitario,
                                 cantidad: newItem.cantidad,
@@ -1091,9 +1044,9 @@ export default function RegistrarVenta() {
                                   esPromoPorPrecio: resolvedItem.isAutoPromoByPrice
                                 }
                               ]);
-                              setNewItem({codigoFardo: '', cantidad: 1, valorUnitario: 0, esManual: false, tipoComision: esMayorista ? CommissionType.MAYORISTA : CommissionType.FARDO_NORMAL});
+                              setNewItem({codigoFardo: '', cantidad: 1, valorUnitario: 0, esManual: false});
                           }
-                      }} className="bg-amber-600 text-white rounded-2xl px-4 font-black text-lg hover:bg-amber-700">+</button>
+                      }} className="bg-amber-600 text-white rounded-2xl px-5 font-black text-lg hover:bg-amber-700">+</button>
                   </div>
                   {selectedNewItemStock && (
                     <div className="mt-3 space-y-2">
