@@ -33,7 +33,8 @@ import {
   Tag,
   Calendar,
   TrendingUp,
-  RotateCcw
+  RotateCcw,
+  Receipt
 } from 'lucide-react';
 import { useStore } from '../store/GlobalContext';
 import { StaffRole, CommissionType } from '../types';
@@ -439,6 +440,15 @@ export default function Home() {
       path: '/proveedores',
       color: 'bg-indigo-600',
       shadow: 'shadow-indigo-600/30',
+      roles: [StaffRole.ADMIN]
+    },
+    { 
+      name: 'Gastos Operacionales', 
+      desc: 'Gastos de choferes, varios, abonos y reembolsos de sábado', 
+      icon: Receipt, 
+      path: '/gastos-operacionales',
+      color: 'bg-orange-600',
+      shadow: 'shadow-orange-600/30',
       roles: [StaffRole.ADMIN]
     },
     { 

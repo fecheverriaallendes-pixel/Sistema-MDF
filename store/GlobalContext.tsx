@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useRef } from 'react';
-import { Sale, StockItem, SaleStatus, SaleType, StaffMember, StaffRole, Purchase, PurchaseType, Abono, DispatchType, DispatchStatus, CommissionAdjustment, Customer, Coupon, Cheque, ProductionRecord, CommissionType, COMMISSION_VALUES, StockHistoryEvent, Incident, IncidentStatus, IncidentPriority, IncidentHistoryEvent, IncidentComment, IncidentAttachment, UsaPurchase, UsaAbono, UsaContainerStatus, SalaryAdvance, SalaryDeduction, EmployeeLoan, LoanPayment, WorkExtra, ExtraWorkType, WeeklyPayrollRecord, SaleReturn, WeeklyAttendance, DayAttendance, TikTokLiveRecord, ValeEntrada, ValeEntradaItem, LabelPrintLog, LabelPrintProduct, DeletedSaleRecord } from '../types';
+import { Sale, StockItem, SaleStatus, SaleType, StaffMember, StaffRole, Purchase, PurchaseType, Abono, DispatchType, DispatchStatus, CommissionAdjustment, Customer, Coupon, Cheque, ProductionRecord, CommissionType, COMMISSION_VALUES, StockHistoryEvent, Incident, IncidentStatus, IncidentPriority, IncidentHistoryEvent, IncidentComment, IncidentAttachment, UsaPurchase, UsaAbono, UsaContainerStatus, SalaryAdvance, SalaryDeduction, EmployeeLoan, LoanPayment, WorkExtra, ExtraWorkType, WeeklyPayrollRecord, SaleReturn, WeeklyAttendance, DayAttendance, TikTokLiveRecord, ValeEntrada, ValeEntradaItem, LabelPrintLog, LabelPrintProduct, DeletedSaleRecord, OperationalExpense, OperationalExpenseAbono } from '../types';
 import { normalizeDateToISO } from '../utils/salesBackup';
 import { DEFAULT_CARRIERS, suggestCarrierForSale } from '../utils/carrierUtils';
 import { resolveCommissionForSaleEntry } from '../utils/commissionUtils';
+import { FirestoreOperationType, handleOperationalFirestoreError, getSaturdayForDate } from '../utils/operationalExpensesUtils';
 import { db, storage, auth } from '../firebase';
 import { signInAnonymously } from 'firebase/auth';
 import { collection, doc, setDoc, deleteDoc, onSnapshot, writeBatch, getDocs, getDoc, addDoc, query, where, orderBy, increment, runTransaction } from 'firebase/firestore';
@@ -599,6 +600,18 @@ interface StoreContextType {
   // Auditoría y Registro de Ventas Eliminadas (Números Bloqueados Permanentemente)
   deletedSales: DeletedSaleRecord[];
   highestSaleNumber: number;
+
+  // Gastos Operacionales (Choferes / Camiones y Gastos Varios, Reembolso Sábados + Abonos mitad de semana) - SOLO ADMIN
+  operationalExpenses: OperationalExpense[];
+  operationalExpenseAbonos: OperationalExpenseAbono[];
+  addOperationalExpense: (expense: Omit<OperationalExpense, 'id' | 'createdAt' | 'updatedAt' | 'registradoPor' | 'reembolsado' | 'semanaPago'> & { semanaPago?: string; reembolsado?: boolean }) => Promise<OperationalExpense>;
+  updateOperationalExpense: (id: string, updated: Partial<OperationalExpense>) => Promise<void>;
+  deleteOperationalExpense: (id: string) => Promise<void>;
+  addOperationalExpenseAbono: (abono: Omit<OperationalExpenseAbono, 'id' | 'createdAt' | 'updatedAt' | 'registradoPor' | 'semanaPago'> & { semanaPago?: string }) => Promise<OperationalExpenseAbono>;
+  updateOperationalExpenseAbono: (id: string, updated: Partial<OperationalExpenseAbono>) => Promise<void>;
+  deleteOperationalExpenseAbono: (id: string) => Promise<void>;
+  reimburseOperationalExpensesBatch: (expenseIds: string[], abonoIds: string[], metodoReembolso: string, observaciones?: string) => Promise<void>;
+  revertOperationalExpenseReimbursement: (expenseIds: string[], abonoIds?: string[]) => Promise<void>;
 }
 
 // Safe storage wrapper to prevent Safari private mode exception crashes
@@ -800,6 +813,10 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
     const saved = safeLocalStorage.getItem('mdf_highest_sale_number');
     return saved ? Number(saved) : 2000;
   });
+
+  // Gastos Operacionales y Abonos de Mitad de Semana (Solo Admin)
+  const [operationalExpenses, setOperationalExpenses] = useState<OperationalExpense[]>([]);
+  const [operationalExpenseAbonos, setOperationalExpenseAbonos] = useState<OperationalExpenseAbono[]>([]);
 
   const isSyncingRef = useRef(false);
 
@@ -1237,6 +1254,40 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
             onSnapshot(collection(db, 'devoluciones'), (snap) => {
               setSaleReturns(snap.docs.map(d => ({ ...d.data(), id: d.id } as SaleReturn)));
             })
+          );
+          unsubs.push(
+            onSnapshot(
+              collection(db, 'operational_expenses'),
+              (snap) => {
+                const list = snap.docs.map(d => ({ ...d.data(), id: d.id } as OperationalExpense));
+                list.sort((a, b) => {
+                  const dtA = `${a.fecha || ''}T${a.hora || '00:00'}`;
+                  const dtB = `${b.fecha || ''}T${b.hora || '00:00'}`;
+                  return dtB.localeCompare(dtA);
+                });
+                setOperationalExpenses(list);
+              },
+              (err) => {
+                console.error('Error escuchando operational_expenses:', err);
+              }
+            )
+          );
+          unsubs.push(
+            onSnapshot(
+              collection(db, 'operational_expense_abonos'),
+              (snap) => {
+                const list = snap.docs.map(d => ({ ...d.data(), id: d.id } as OperationalExpenseAbono));
+                list.sort((a, b) => {
+                  const dtA = `${a.fecha || ''}T${a.hora || '00:00'}`;
+                  const dtB = `${b.fecha || ''}T${b.hora || '00:00'}`;
+                  return dtB.localeCompare(dtA);
+                });
+                setOperationalExpenseAbonos(list);
+              },
+              (err) => {
+                console.error('Error escuchando operational_expense_abonos:', err);
+              }
+            )
           );
         }
       } catch (error: any) {
@@ -4296,6 +4347,306 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
     return labelPrintLogs.filter(l => l.saleId === saleId);
   }, [labelPrintLogs]);
 
+  // =========================================================================
+  // GASTOS OPERACIONALES (CHOFERES / CAMIONES Y GASTOS VARIOS - SOLO ADMIN)
+  // =========================================================================
+  const addOperationalExpense = async (
+    expenseData: Omit<OperationalExpense, 'id' | 'createdAt' | 'updatedAt' | 'registradoPor' | 'reembolsado' | 'semanaPago'> & {
+      semanaPago?: string;
+      reembolsado?: boolean;
+    }
+  ): Promise<OperationalExpense> => {
+    if (currentUser?.rol !== StaffRole.ADMIN) {
+      throw new Error('Solo cuentas de Administrador pueden registrar gastos operacionales.');
+    }
+
+    const id = `opexp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const now = new Date().toISOString();
+    const montoNum = Math.round(Number(expenseData.monto) || 0);
+    if (montoNum <= 0) {
+      throw new Error('El monto del gasto debe ser mayor a 0.');
+    }
+
+    const responsableClean = (expenseData.responsable || '').trim().slice(0, 120);
+    const detalleClean = (expenseData.detalle || '').trim().slice(0, 500);
+    if (!responsableClean || !detalleClean) {
+      throw new Error('Debe completar el responsable y el detalle del gasto.');
+    }
+
+    const semanaPago = expenseData.semanaPago || getSaturdayForDate(expenseData.fecha);
+    const newExpense: OperationalExpense = {
+      id,
+      categoria: expenseData.categoria,
+      subcategoria: expenseData.subcategoria ? expenseData.subcategoria.trim().slice(0, 80) : undefined,
+      responsable: responsableClean,
+      camion: expenseData.camion ? expenseData.camion.trim().slice(0, 80) : undefined,
+      detalle: detalleClean,
+      fecha: expenseData.fecha.slice(0, 20),
+      hora: expenseData.hora.slice(0, 10),
+      monto: montoNum,
+      semanaPago: semanaPago.slice(0, 20),
+      reembolsado: Boolean(expenseData.reembolsado),
+      observaciones: expenseData.observaciones ? expenseData.observaciones.trim().slice(0, 500) : undefined,
+      registradoPor: (currentUser.nombre || 'ADMINISTRADOR').slice(0, 120),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    try {
+      await setDoc(doc(db, 'operational_expenses', id), cleanUndefined(newExpense));
+      playSound('success');
+      return newExpense;
+    } catch (error) {
+      handleOperationalFirestoreError(error, FirestoreOperationType.CREATE, `operational_expenses/${id}`);
+    }
+  };
+
+  const updateOperationalExpense = async (id: string, updated: Partial<OperationalExpense>): Promise<void> => {
+    if (currentUser?.rol !== StaffRole.ADMIN) {
+      throw new Error('Solo cuentas de Administrador pueden editar gastos operacionales.');
+    }
+
+    const current = operationalExpenses.find(e => e.id === id);
+    if (!current) return;
+
+    const now = new Date().toISOString();
+    const nextFecha = updated.fecha !== undefined ? updated.fecha : current.fecha;
+    const nextSemanaPago =
+      updated.semanaPago !== undefined
+        ? updated.semanaPago
+        : updated.fecha !== undefined
+          ? getSaturdayForDate(updated.fecha)
+          : current.semanaPago;
+
+    const merged: OperationalExpense = {
+      ...current,
+      ...updated,
+      responsable: (updated.responsable !== undefined ? updated.responsable : current.responsable).trim().slice(0, 120),
+      detalle: (updated.detalle !== undefined ? updated.detalle : current.detalle).trim().slice(0, 500),
+      camion: updated.camion !== undefined ? (updated.camion ? updated.camion.trim().slice(0, 80) : undefined) : current.camion,
+      subcategoria: updated.subcategoria !== undefined ? (updated.subcategoria ? updated.subcategoria.trim().slice(0, 80) : undefined) : current.subcategoria,
+      observaciones: updated.observaciones !== undefined ? (updated.observaciones ? updated.observaciones.trim().slice(0, 500) : undefined) : current.observaciones,
+      fecha: nextFecha.slice(0, 20),
+      hora: (updated.hora !== undefined ? updated.hora : current.hora).slice(0, 10),
+      monto: Math.round(Number(updated.monto !== undefined ? updated.monto : current.monto) || 0),
+      semanaPago: nextSemanaPago.slice(0, 20),
+      updatedAt: now,
+    };
+
+    try {
+      await setDoc(doc(db, 'operational_expenses', id), cleanUndefined(merged));
+      playSound('click');
+    } catch (error) {
+      handleOperationalFirestoreError(error, FirestoreOperationType.UPDATE, `operational_expenses/${id}`);
+    }
+  };
+
+  const deleteOperationalExpense = async (id: string): Promise<void> => {
+    if (currentUser?.rol !== StaffRole.ADMIN) {
+      throw new Error('Solo cuentas de Administrador pueden eliminar gastos operacionales.');
+    }
+    try {
+      await deleteDoc(doc(db, 'operational_expenses', id));
+      playSound('click');
+    } catch (error) {
+      handleOperationalFirestoreError(error, FirestoreOperationType.DELETE, `operational_expenses/${id}`);
+    }
+  };
+
+  const addOperationalExpenseAbono = async (
+    abonoData: Omit<OperationalExpenseAbono, 'id' | 'createdAt' | 'updatedAt' | 'registradoPor' | 'semanaPago'> & {
+      semanaPago?: string;
+    }
+  ): Promise<OperationalExpenseAbono> => {
+    if (currentUser?.rol !== StaffRole.ADMIN) {
+      throw new Error('Solo cuentas de Administrador pueden registrar abonos de gastos operacionales.');
+    }
+
+    const id = `opabo_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const now = new Date().toISOString();
+    const montoNum = Math.round(Number(abonoData.monto) || 0);
+    if (montoNum <= 0) {
+      throw new Error('El monto del abono debe ser mayor a 0.');
+    }
+
+    const responsableClean = (abonoData.responsable || '').trim().slice(0, 120);
+    if (!responsableClean) {
+      throw new Error('Debe indicar a quién corresponde el abono.');
+    }
+
+    const semanaPago = abonoData.semanaPago || getSaturdayForDate(abonoData.fecha);
+    const newAbono: OperationalExpenseAbono = {
+      id,
+      categoria: abonoData.categoria,
+      responsable: responsableClean,
+      camion: abonoData.camion ? abonoData.camion.trim().slice(0, 80) : undefined,
+      detalle: (abonoData.detalle || 'Abono mitad de semana').trim().slice(0, 500),
+      fecha: abonoData.fecha.slice(0, 20),
+      hora: abonoData.hora.slice(0, 10),
+      monto: montoNum,
+      metodo: (abonoData.metodo || 'Transferencia').trim().slice(0, 40),
+      semanaPago: semanaPago.slice(0, 20),
+      aplicadoEnCierre: Boolean(abonoData.aplicadoEnCierre),
+      registradoPor: (currentUser.nombre || 'ADMINISTRADOR').slice(0, 120),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    try {
+      await setDoc(doc(db, 'operational_expense_abonos', id), cleanUndefined(newAbono));
+      playSound('success');
+      return newAbono;
+    } catch (error) {
+      handleOperationalFirestoreError(error, FirestoreOperationType.CREATE, `operational_expense_abonos/${id}`);
+    }
+  };
+
+  const updateOperationalExpenseAbono = async (id: string, updated: Partial<OperationalExpenseAbono>): Promise<void> => {
+    if (currentUser?.rol !== StaffRole.ADMIN) {
+      throw new Error('Solo cuentas de Administrador pueden editar abonos.');
+    }
+    const current = operationalExpenseAbonos.find(a => a.id === id);
+    if (!current) return;
+
+    const now = new Date().toISOString();
+    const nextFecha = updated.fecha !== undefined ? updated.fecha : current.fecha;
+    const nextSemanaPago =
+      updated.semanaPago !== undefined
+        ? updated.semanaPago
+        : updated.fecha !== undefined
+          ? getSaturdayForDate(updated.fecha)
+          : current.semanaPago;
+
+    const merged: OperationalExpenseAbono = {
+      ...current,
+      ...updated,
+      responsable: (updated.responsable !== undefined ? updated.responsable : current.responsable).trim().slice(0, 120),
+      detalle: (updated.detalle !== undefined ? updated.detalle : current.detalle).trim().slice(0, 500),
+      camion: updated.camion !== undefined ? (updated.camion ? updated.camion.trim().slice(0, 80) : undefined) : current.camion,
+      fecha: nextFecha.slice(0, 20),
+      hora: (updated.hora !== undefined ? updated.hora : current.hora).slice(0, 10),
+      monto: Math.round(Number(updated.monto !== undefined ? updated.monto : current.monto) || 0),
+      metodo: (updated.metodo !== undefined ? updated.metodo : current.metodo).trim().slice(0, 40),
+      semanaPago: nextSemanaPago.slice(0, 20),
+      updatedAt: now,
+    };
+
+    try {
+      await setDoc(doc(db, 'operational_expense_abonos', id), cleanUndefined(merged));
+      playSound('click');
+    } catch (error) {
+      handleOperationalFirestoreError(error, FirestoreOperationType.UPDATE, `operational_expense_abonos/${id}`);
+    }
+  };
+
+  const deleteOperationalExpenseAbono = async (id: string): Promise<void> => {
+    if (currentUser?.rol !== StaffRole.ADMIN) {
+      throw new Error('Solo cuentas de Administrador pueden eliminar abonos.');
+    }
+    try {
+      await deleteDoc(doc(db, 'operational_expense_abonos', id));
+      playSound('click');
+    } catch (error) {
+      handleOperationalFirestoreError(error, FirestoreOperationType.DELETE, `operational_expense_abonos/${id}`);
+    }
+  };
+
+  const reimburseOperationalExpensesBatch = async (
+    expenseIds: string[],
+    abonoIds: string[],
+    metodoReembolso: string,
+    observaciones?: string
+  ): Promise<void> => {
+    if (currentUser?.rol !== StaffRole.ADMIN) {
+      throw new Error('Solo cuentas de Administrador pueden confirmar reembolsos.');
+    }
+
+    const now = new Date().toISOString();
+    const adminName = (currentUser.nombre || 'ADMINISTRADOR').slice(0, 120);
+    const batch = writeBatch(db);
+
+    for (const expId of expenseIds) {
+      const exp = operationalExpenses.find(e => e.id === expId);
+      if (!exp) continue;
+      const updatedExp: OperationalExpense = {
+        ...exp,
+        reembolsado: true,
+        reembolsadoAt: now,
+        reembolsadoPor: adminName,
+        metodoReembolso: (metodoReembolso || 'Transferencia').slice(0, 40),
+        observaciones: observaciones
+          ? `${exp.observaciones ? `${exp.observaciones} | ` : ''}Cierre Sábado: ${observaciones}`.slice(0, 500)
+          : exp.observaciones,
+        updatedAt: now,
+      };
+      batch.set(doc(db, 'operational_expenses', expId), cleanUndefined(updatedExp));
+    }
+
+    for (const aboId of abonoIds) {
+      const abo = operationalExpenseAbonos.find(a => a.id === aboId);
+      if (!abo) continue;
+      const updatedAbo: OperationalExpenseAbono = {
+        ...abo,
+        aplicadoEnCierre: true,
+        aplicadoAt: now,
+        updatedAt: now,
+      };
+      batch.set(doc(db, 'operational_expense_abonos', aboId), cleanUndefined(updatedAbo));
+    }
+
+    try {
+      await batch.commit();
+      playSound('success');
+    } catch (error) {
+      handleOperationalFirestoreError(error, FirestoreOperationType.WRITE, 'operational_expenses/batch_reimburse');
+    }
+  };
+
+  const revertOperationalExpenseReimbursement = async (
+    expenseIds: string[],
+    abonoIds: string[] = []
+  ): Promise<void> => {
+    if (currentUser?.rol !== StaffRole.ADMIN) {
+      throw new Error('Solo cuentas de Administrador pueden revertir reembolsos.');
+    }
+
+    const now = new Date().toISOString();
+    const batch = writeBatch(db);
+
+    for (const expId of expenseIds) {
+      const exp = operationalExpenses.find(e => e.id === expId);
+      if (!exp) continue;
+      const updatedExp: OperationalExpense = {
+        ...exp,
+        reembolsado: false,
+        reembolsadoAt: undefined,
+        reembolsadoPor: undefined,
+        metodoReembolso: undefined,
+        updatedAt: now,
+      };
+      batch.set(doc(db, 'operational_expenses', expId), cleanUndefined(updatedExp));
+    }
+
+    for (const aboId of abonoIds) {
+      const abo = operationalExpenseAbonos.find(a => a.id === aboId);
+      if (!abo) continue;
+      const updatedAbo: OperationalExpenseAbono = {
+        ...abo,
+        aplicadoEnCierre: false,
+        aplicadoAt: undefined,
+        updatedAt: now,
+      };
+      batch.set(doc(db, 'operational_expense_abonos', aboId), cleanUndefined(updatedAbo));
+    }
+
+    try {
+      await batch.commit();
+      playSound('click');
+    } catch (error) {
+      handleOperationalFirestoreError(error, FirestoreOperationType.WRITE, 'operational_expenses/batch_revert');
+    }
+  };
+
   return (
     <StoreContext.Provider value={{
       currentUser, isMasterAdmin, masterSecurity, login, logout, verifyMasterPin, updateMasterPin, verifyStaffPin, migrateLegacyStaffPins, settings, updateSettings, playSound,
@@ -4319,7 +4670,11 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
       saleReturns, addSaleReturn, updateSaleReturn, deleteSaleReturn,
       valesEntrada, addValeEntrada, deleteValeEntrada,
       labelPrintLogs, addLabelPrintLog, getSalePrintLogs,
-      deletedSales, highestSaleNumber
+      deletedSales, highestSaleNumber,
+      operationalExpenses, operationalExpenseAbonos,
+      addOperationalExpense, updateOperationalExpense, deleteOperationalExpense,
+      addOperationalExpenseAbono, updateOperationalExpenseAbono, deleteOperationalExpenseAbono,
+      reimburseOperationalExpensesBatch, revertOperationalExpenseReimbursement
     }}>
       {children}
     </StoreContext.Provider>

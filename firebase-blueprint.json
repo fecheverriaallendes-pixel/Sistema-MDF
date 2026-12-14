@@ -166,6 +166,53 @@
         "isCustomPin": { "type": "boolean" }
       },
       "required": ["pinHash", "pinSalt", "updatedAt", "updatedBy", "isCustomPin"]
+    },
+    "OperationalExpense": {
+      "title": "OperationalExpense",
+      "description": "Admin-only operational expense record for truck drivers or miscellaneous expenses reimbursed on Saturdays",
+      "type": "object",
+      "properties": {
+        "categoria": { "type": "string", "enum": ["CHOFER_CAMION", "GASTOS_VARIOS"] },
+        "subcategoria": { "type": "string", "maxLength": 80 },
+        "responsable": { "type": "string", "maxLength": 120 },
+        "camion": { "type": "string", "maxLength": 80 },
+        "detalle": { "type": "string", "maxLength": 500 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "hora": { "type": "string", "maxLength": 10 },
+        "monto": { "type": "number" },
+        "semanaPago": { "type": "string", "maxLength": 20 },
+        "reembolsado": { "type": "boolean" },
+        "reembolsadoAt": { "type": "string", "maxLength": 40 },
+        "reembolsadoPor": { "type": "string", "maxLength": 120 },
+        "metodoReembolso": { "type": "string", "maxLength": 40 },
+        "observaciones": { "type": "string", "maxLength": 500 },
+        "registradoPor": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["categoria", "responsable", "detalle", "fecha", "hora", "monto", "semanaPago", "reembolsado", "registradoPor", "createdAt"]
+    },
+    "OperationalExpenseAbono": {
+      "title": "OperationalExpenseAbono",
+      "description": "Mid-week advance/payment (abono) applied against weekly operational expenses before Saturday reimbursement",
+      "type": "object",
+      "properties": {
+        "categoria": { "type": "string", "enum": ["CHOFER_CAMION", "GASTOS_VARIOS"] },
+        "responsable": { "type": "string", "maxLength": 120 },
+        "camion": { "type": "string", "maxLength": 80 },
+        "detalle": { "type": "string", "maxLength": 500 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "hora": { "type": "string", "maxLength": 10 },
+        "monto": { "type": "number" },
+        "metodo": { "type": "string", "maxLength": 40 },
+        "semanaPago": { "type": "string", "maxLength": 20 },
+        "aplicadoEnCierre": { "type": "boolean" },
+        "aplicadoAt": { "type": "string", "maxLength": 40 },
+        "registradoPor": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["categoria", "responsable", "detalle", "fecha", "hora", "monto", "metodo", "semanaPago", "registradoPor", "createdAt"]
     }
   },
   "firestore": {
@@ -231,6 +278,14 @@
     "/config/master_security": {
       "schema": { "$ref": "MasterSecurityConfig" },
       "description": "Encrypted master administrator key metadata"
+    },
+    "/operational_expenses/{expenseId}": {
+      "schema": { "$ref": "OperationalExpense" },
+      "description": "Admin-only operational expenses for drivers/trucks and miscellaneous expenses reimbursed on Saturdays"
+    },
+    "/operational_expense_abonos/{abonoId}": {
+      "schema": { "$ref": "OperationalExpenseAbono" },
+      "description": "Admin-only mid-week advances/payments (abonos) applied to weekly operational expenses"
     }
   }
 }

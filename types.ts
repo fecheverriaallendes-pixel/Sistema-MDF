@@ -725,4 +725,46 @@ export interface Incident {
   attachments: IncidentAttachment[];
 }
 
+export type OperationalExpenseCategory = 'CHOFER_CAMION' | 'GASTOS_VARIOS';
+
+export interface OperationalExpense {
+  id: string;
+  categoria: OperationalExpenseCategory;
+  subcategoria?: string; // Ej: Combustible, Peaje / TAG, Colación, Taller / Mantención, Insumos Bodega, Otros
+  responsable: string; // Nombre del chofer o cuenta ("Gastos Varios", "Caja Chica", etc.)
+  camion?: string; // Identificador o patente del camión (opcional)
+  detalle: string; // Descripción detallada del gasto
+  fecha: string; // YYYY-MM-DD
+  hora: string; // HH:mm
+  monto: number; // Monto en CLP
+  semanaPago: string; // YYYY-MM-DD correspondiente al sábado de reembolso
+  reembolsado: boolean;
+  reembolsadoAt?: string; // ISO timestamp
+  reembolsadoPor?: string;
+  metodoReembolso?: 'Transferencia' | 'Efectivo' | 'Cheque' | string;
+  observaciones?: string;
+  registradoPor: string;
+  createdAt: string; // ISO timestamp
+  updatedAt?: string;
+}
+
+export interface OperationalExpenseAbono {
+  id: string;
+  categoria: OperationalExpenseCategory;
+  responsable: string; // Nombre del chofer o cuenta a la que se entrega el abono
+  camion?: string;
+  detalle: string; // Motivo o nota del abono de mitad de semana
+  fecha: string; // YYYY-MM-DD
+  hora: string; // HH:mm
+  monto: number; // Monto abonado en CLP
+  metodo: 'Transferencia' | 'Efectivo' | 'Cheque' | string;
+  semanaPago: string; // YYYY-MM-DD correspondiente al sábado de cierre
+  aplicadoEnCierre?: boolean;
+  aplicadoAt?: string;
+  registradoPor: string;
+  createdAt: string; // ISO timestamp
+  updatedAt?: string;
+}
+
+
 

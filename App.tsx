@@ -23,7 +23,8 @@ import {
   CreditCard,
   Factory,
   Percent,
-  RotateCcw
+  RotateCcw,
+  Receipt
 } from 'lucide-react';
 import Home from './pages/Home';
 import Dashboard from './pages/Dashboard';
@@ -44,6 +45,7 @@ import Produccion from './pages/Produccion';
 import Cheques from './pages/Cheques';
 import TransportistaView from './pages/TransportistaView';
 import Devoluciones from './pages/Devoluciones';
+import GastosOperacionales from './pages/GastosOperacionales';
 import { useStore } from './store/GlobalContext';
 import { StaffRole } from './types';
 import { isLautaroOrFardolandia } from './utils/partnerUtils';
@@ -63,6 +65,7 @@ const Sidebar = ({ isOpen, toggle }: { isOpen: boolean; toggle: () => void }) =>
     { name: 'Ventas y Clientes', icon: FileText, path: '/ventas', roles: [StaffRole.ADMIN, StaffRole.VENDEDOR] },
     { name: 'Devoluciones', icon: RotateCcw, path: '/devoluciones', roles: [StaffRole.ADMIN] },
     { name: 'Sueldos y Remuneraciones', icon: Coins, path: '/sueldos', roles: [StaffRole.ADMIN] },
+    { name: 'Gastos Operacionales', icon: Receipt, path: '/gastos-operacionales', roles: [StaffRole.ADMIN] },
     { name: 'Cheques', icon: CreditCard, path: '/cheques', roles: [StaffRole.ADMIN] },
     { name: 'Pagos Proveedores', icon: Wallet, path: '/proveedores', roles: [StaffRole.ADMIN] },
     { name: 'Inventario Stock', icon: Package, path: '/stock', roles: [StaffRole.ADMIN, StaffRole.BODEGA, StaffRole.DESPACHO] },
@@ -329,6 +332,7 @@ export default function App() {
               <Route path="/remuneraciones" element={<ProtectedRoute roles={[StaffRole.ADMIN]}><Sueldos /></ProtectedRoute>} />
               <Route path="/comisiones" element={<ProtectedRoute roles={[StaffRole.ADMIN]}><Sueldos /></ProtectedRoute>} />
               <Route path="/cheques" element={<ProtectedRoute roles={[StaffRole.ADMIN]}><Cheques /></ProtectedRoute>} />
+              <Route path="/gastos-operacionales" element={<ProtectedRoute roles={[StaffRole.ADMIN]}><GastosOperacionales /></ProtectedRoute>} />
               <Route path="/proveedores" element={<ProtectedRoute roles={[StaffRole.ADMIN]}><Proveedores /></ProtectedRoute>} />
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>

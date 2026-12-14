@@ -31,6 +31,46 @@ service cloud.firestore {
     match /users/{userId} {
       allow read, write: if true;
     }
+    match /operational_expenses/{expenseId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.categoria in ['CHOFER_CAMION', 'GASTOS_VARIOS']
+        && request.resource.data.responsable is string
+        && request.resource.data.responsable.size() > 0
+        && request.resource.data.responsable.size() <= 120
+        && request.resource.data.detalle is string
+        && request.resource.data.detalle.size() > 0
+        && request.resource.data.detalle.size() <= 500
+        && request.resource.data.fecha is string
+        && request.resource.data.fecha.size() <= 20
+        && request.resource.data.hora is string
+        && request.resource.data.hora.size() <= 10
+        && request.resource.data.monto is number
+        && request.resource.data.monto > 0
+        && request.resource.data.semanaPago is string
+        && request.resource.data.semanaPago.size() <= 20
+        && request.resource.data.reembolsado is bool;
+      allow delete: if true;
+    }
+    match /operational_expense_abonos/{abonoId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.categoria in ['CHOFER_CAMION', 'GASTOS_VARIOS']
+        && request.resource.data.responsable is string
+        && request.resource.data.responsable.size() > 0
+        && request.resource.data.responsable.size() <= 120
+        && request.resource.data.detalle is string
+        && request.resource.data.detalle.size() <= 500
+        && request.resource.data.fecha is string
+        && request.resource.data.fecha.size() <= 20
+        && request.resource.data.hora is string
+        && request.resource.data.hora.size() <= 10
+        && request.resource.data.monto is number
+        && request.resource.data.monto > 0
+        && request.resource.data.metodo is string
+        && request.resource.data.metodo.size() <= 40
+        && request.resource.data.semanaPago is string
+        && request.resource.data.semanaPago.size() <= 20;
+      allow delete: if true;
+    }
     match /{document=**} {
       allow read, write: if true;
     }
