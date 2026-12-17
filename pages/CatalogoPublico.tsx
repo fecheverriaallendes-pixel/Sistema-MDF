@@ -16,6 +16,7 @@ import {
   FileText,
   Truck,
   RotateCcw,
+  ArrowUpDown,
 } from 'lucide-react';
 import { useStore } from '../store/GlobalContext';
 import { StockItem } from '../types';
@@ -40,6 +41,7 @@ export default function CatalogoPublico() {
   const [activeFilter, setActiveFilter] = useState<'TODOS' | 'FARDO' | 'LOTE' | 'PACA GRANDE'>('TODOS');
   const [temporadaFilter, setTemporadaFilter] = useState<string>('TODOS');
   const [providerFilter, setProviderFilter] = useState<string>('TODOS');
+  const [sortOrder, setSortOrder] = useState<'stock-desc' | 'stock-asc' | 'alpha-asc' | 'price-asc' | 'price-desc'>('stock-desc');
   const [isPoliticasOpen, setIsPoliticasOpen] = useState(false);
   const [selectedFichaItem, setSelectedFichaItem] = useState<StockItem | null>(null);
   const [logoSrc, setLogoSrc] = useState(LOGO_LOCAL);
@@ -72,8 +74,28 @@ export default function CatalogoPublico() {
 
         return matchesSearch && matchesFilter && matchesTemporada && matchesProvider;
       })
-      .sort((a, b) => (a.tipo || '').localeCompare(b.tipo || ''));
-  }, [availableStock, searchTerm, activeFilter, temporadaFilter, providerFilter]);
+      .sort((a, b) => {
+        const stockA = a.stockActual || 0;
+        const stockB = b.stockActual || 0;
+        const tipoA = a.tipo || '';
+        const tipoB = b.tipo || '';
+        const priceA = a.precioSugerido || 0;
+        const priceB = b.precioSugerido || 0;
+        switch (sortOrder) {
+          case 'stock-desc':
+            return stockB !== stockA ? stockB - stockA : tipoA.localeCompare(tipoB);
+          case 'stock-asc':
+            return stockA !== stockB ? stockA - stockB : tipoA.localeCompare(tipoB);
+          case 'price-asc':
+            return priceA !== priceB ? priceA - priceB : tipoA.localeCompare(tipoB);
+          case 'price-desc':
+            return priceB !== priceA ? priceB - priceA : tipoA.localeCompare(tipoB);
+          case 'alpha-asc':
+          default:
+            return tipoA.localeCompare(tipoB);
+        }
+      });
+  }, [availableStock, searchTerm, activeFilter, temporadaFilter, providerFilter, sortOrder]);
 
   const handleWhatsAppInquiry = (item: StockItem) => {
     let details = `\n• Precio: $${item.precioSugerido.toLocaleString('es-CL')}`;
@@ -171,55 +193,72 @@ export default function CatalogoPublico() {
             </button>
           </div>
 
-          {/* Primary Type Filter Tabs */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-            <button
-              type="button"
-              onClick={() => setActiveFilter('TODOS')}
-              className={`whitespace-nowrap shrink-0 px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
-                activeFilter === 'TODOS'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
-              }`}
-            >
-              Todo ({availableStock.length})
-            </button>
+          {/* Primary Type Filter Tabs + Sort */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+              <button
+                type="button"
+                onClick={() => setActiveFilter('TODOS')}
+                className={`whitespace-nowrap shrink-0 px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
+                  activeFilter === 'TODOS'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                Todo ({availableStock.length})
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveFilter('FARDO')}
-              className={`whitespace-nowrap shrink-0 px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
-                activeFilter === 'FARDO'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
-              }`}
-            >
-              Fardos
-            </button>
+              <button
+                type="button"
+                onClick={() => setActiveFilter('FARDO')}
+                className={`whitespace-nowrap shrink-0 px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
+                  activeFilter === 'FARDO'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                Fardos
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveFilter('LOTE')}
-              className={`whitespace-nowrap shrink-0 px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
-                activeFilter === 'LOTE'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
-              }`}
-            >
-              Lotes
-            </button>
+              <button
+                type="button"
+                onClick={() => setActiveFilter('LOTE')}
+                className={`whitespace-nowrap shrink-0 px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
+                  activeFilter === 'LOTE'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                Lotes
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveFilter('PACA GRANDE')}
-              className={`whitespace-nowrap shrink-0 px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
-                activeFilter === 'PACA GRANDE'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
-              }`}
-            >
-              Paca Grande
-            </button>
+              <button
+                type="button"
+                onClick={() => setActiveFilter('PACA GRANDE')}
+                className={`whitespace-nowrap shrink-0 px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
+                  activeFilter === 'PACA GRANDE'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                Paca Grande
+              </button>
+            </div>
+
+            <div className="relative shrink-0">
+              <ArrowUpDown size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-emerald-600 pointer-events-none" />
+              <select
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value as any)}
+                className="pl-8 pr-4 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/50 text-slate-900 font-bold text-xs uppercase tracking-wider outline-none focus:border-emerald-500 cursor-pointer appearance-none"
+              >
+                <option value="stock-desc">Orden: Mayor Stock ↓</option>
+                <option value="stock-asc">Orden: Menor Stock ↑</option>
+                <option value="alpha-asc">Orden: Nombre A → Z</option>
+                <option value="price-asc">Orden: Menor Precio ↑</option>
+                <option value="price-desc">Orden: Mayor Precio ↓</option>
+              </select>
+            </div>
           </div>
 
           {/* Season & Provider Filters */}

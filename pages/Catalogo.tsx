@@ -154,7 +154,7 @@ export default function Catalogo() {
   const [categoryFilter, setCategoryFilter] = useState<'TODOS' | 'FARDO' | 'LOTE' | 'PACA GRANDE'>('TODOS');
   const [temporadaFilter, setTemporadaFilter] = useState('TODOS');
   const [generoFilter, setGeneroFilter] = useState('TODOS');
-  const [sortOrder, setSortOrder] = useState<SortOption>('alpha-asc');
+  const [sortOrder, setSortOrder] = useState<SortOption>('stock-desc');
 
   const searchParams = new URLSearchParams(location.search);
   const [viewMode, setViewMode] = useState<'digital' | 'print'>((searchParams.get('mode') as 'digital' | 'print') || 'digital');
@@ -191,13 +191,17 @@ export default function Catalogo() {
     return result.sort((a, b) => {
       const tipoA = a.tipo || '';
       const tipoB = b.tipo || '';
+      const stockA = a.stockActual || 0;
+      const stockB = b.stockActual || 0;
+      const priceA = a.precioSugerido || 0;
+      const priceB = b.precioSugerido || 0;
       switch (sortOrder) {
         case 'alpha-asc': return tipoA.localeCompare(tipoB);
         case 'alpha-desc': return tipoB.localeCompare(tipoA);
-        case 'price-asc': return (a.precioSugerido || 0) - (b.precioSugerido || 0);
-        case 'price-desc': return (b.precioSugerido || 0) - (a.precioSugerido || 0);
-        case 'stock-asc': return (a.stockActual || 0) - (b.stockActual || 0);
-        case 'stock-desc': return (b.stockActual || 0) - (a.stockActual || 0);
+        case 'price-asc': return priceA !== priceB ? priceA - priceB : tipoA.localeCompare(tipoB);
+        case 'price-desc': return priceB !== priceA ? priceB - priceA : tipoA.localeCompare(tipoB);
+        case 'stock-asc': return stockA !== stockB ? stockA - stockB : tipoA.localeCompare(tipoB);
+        case 'stock-desc': return stockB !== stockA ? stockB - stockA : tipoA.localeCompare(tipoB);
         default: return 0;
       }
     });
@@ -418,7 +422,7 @@ export default function Catalogo() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-8 gap-3">
           <div className="flex bg-slate-100 p-1.5 rounded-[24px] shadow-inner sm:col-span-2 lg:col-span-2 gap-1">
             {(['TODOS', 'FARDO', 'LOTE', 'PACA GRANDE'] as const).map((cat) => (
               <button
@@ -445,7 +449,7 @@ export default function Catalogo() {
 
           <div>
             <select 
-              className="w-full px-5 py-4 rounded-[24px] border-2 border-slate-100 bg-white font-black text-[10px] uppercase outline-none focus:border-emerald-500 shadow-sm cursor-pointer"
+              className="w-full px-4 py-4 rounded-[24px] border-2 border-slate-100 bg-white font-black text-[10px] uppercase outline-none focus:border-emerald-500 shadow-sm cursor-pointer"
               value={temporadaFilter}
               onChange={(e) => { setTemporadaFilter(e.target.value); playSound('click'); }}
             >
@@ -458,11 +462,11 @@ export default function Catalogo() {
 
           <div>
             <select 
-              className="w-full px-5 py-4 rounded-[24px] border-2 border-slate-100 bg-white font-black text-[10px] uppercase outline-none focus:border-emerald-500 shadow-sm cursor-pointer"
+              className="w-full px-4 py-4 rounded-[24px] border-2 border-slate-100 bg-white font-black text-[10px] uppercase outline-none focus:border-emerald-500 shadow-sm cursor-pointer"
               value={generoFilter}
               onChange={(e) => { setGeneroFilter(e.target.value); playSound('click'); }}
             >
-              <option value="TODOS">GÉNERO / SEGMENTO: TODOS</option>
+              <option value="TODOS">GÉNERO: TODOS</option>
               {GENEROS_SEGMENTOS_OPTIONS.map(gen => (
                 <option key={gen} value={gen}>{gen}</option>
               ))}
@@ -471,13 +475,29 @@ export default function Catalogo() {
 
           <div>
             <select 
-              className="w-full px-5 py-4 rounded-[24px] border-2 border-slate-100 bg-white font-black text-[10px] uppercase outline-none focus:border-emerald-500 shadow-sm cursor-pointer"
+              className="w-full px-4 py-4 rounded-[24px] border-2 border-slate-100 bg-white font-black text-[10px] uppercase outline-none focus:border-emerald-500 shadow-sm cursor-pointer"
               value={providerFilter}
               onChange={(e) => { setProviderFilter(e.target.value); playSound('click'); }}
             >
               {uniqueProviders.map(p => (
-                <option key={p} value={p}>{p === 'TODOS' ? 'PROVEEDORES: TODOS' : `ORIGEN: ${p}`}</option>
+                <option key={p} value={p}>{p === 'TODOS' ? 'PROVEEDOR: TODOS' : `ORIGEN: ${p}`}</option>
               ))}
+            </select>
+          </div>
+
+          <div className="relative">
+            <ArrowUpDown size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-600 pointer-events-none" />
+            <select 
+              className="w-full pl-9 pr-3 py-4 rounded-[24px] border-2 border-emerald-200 bg-emerald-50/50 text-slate-900 font-black text-[10px] uppercase outline-none focus:border-emerald-500 shadow-sm cursor-pointer appearance-none"
+              value={sortOrder}
+              onChange={(e) => { setSortOrder(e.target.value as SortOption); playSound('click'); }}
+            >
+              <option value="stock-desc">MAYOR STOCK ↓</option>
+              <option value="stock-asc">MENOR STOCK ↑</option>
+              <option value="alpha-asc">NOMBRE A → Z</option>
+              <option value="alpha-desc">NOMBRE Z → A</option>
+              <option value="price-desc">MAYOR PRECIO ↓</option>
+              <option value="price-asc">MENOR PRECIO ↑</option>
             </select>
           </div>
         </div>

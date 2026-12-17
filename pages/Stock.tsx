@@ -1,7 +1,7 @@
 
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { useLocation, Link } from 'react-router-dom';
-import { PackagePlus, Search, Package, FileUp, X, Download, Tag, Boxes, Edit3, Trash2, Save, AlertTriangle, Layers, Square, Filter, History, Calendar, User, ArrowUpRight, ArrowDownLeft, TrendingUp, Sparkles, ChevronRight, Truck, FileText, Ruler, Scale, Compass, ShieldCheck, Wand2, PackageCheck, CheckCircle2, RotateCcw, Check } from 'lucide-react';
+import { PackagePlus, Search, Package, FileUp, X, Download, Tag, Boxes, Edit3, Trash2, Save, AlertTriangle, Layers, Square, Filter, History, Calendar, User, ArrowUpRight, ArrowDownLeft, TrendingUp, Sparkles, ChevronRight, Truck, FileText, Ruler, Scale, Compass, ShieldCheck, Wand2, PackageCheck, CheckCircle2, RotateCcw, Check, ArrowUpDown, ArrowDown, ArrowUp } from 'lucide-react';
 import { useStore } from '../store/GlobalContext';
 import { StaffRole, StockItem } from '../types';
 import { smartSearchMatch } from '../utils/search';
@@ -50,6 +50,7 @@ export default function Stock() {
   const [categoryFilter, setCategoryFilter] = useState<'TODOS' | 'FARDO' | 'LOTE' | 'PACA GRANDE' | 'NEGATIVO'>('TODOS');
   const [temporadaFilter, setTemporadaFilter] = useState<string>('TODOS');
   const [stockQtyFilter, setStockQtyFilter] = useState<'TODOS' | 'CON_STOCK' | 'SIN_STOCK' | 'BAJO' | 'NEGATIVO'>('TODOS');
+  const [sortOrder, setSortOrder] = useState<'stock-desc' | 'stock-asc' | 'alpha-asc' | 'alpha-desc' | 'price-desc' | 'price-asc' | 'code-asc'>('stock-desc');
   const [isAdding, setIsAdding] = useState(false);
   const [editingItem, setEditingItem] = useState<StockItem | null>(null);
   const [selectedFichaItem, setSelectedFichaItem] = useState<StockItem | null>(null);
@@ -227,8 +228,36 @@ export default function Stock() {
               : qty < 0;
 
       return matchesSearch && matchesProvider && matchesCategory && matchesTemporada && matchesStockQty;
+    }).sort((a, b) => {
+      const stockA = a.stockActual ?? 0;
+      const stockB = b.stockActual ?? 0;
+      const tipoA = a.tipo || '';
+      const tipoB = b.tipo || '';
+      const priceA = a.precioSugerido || 0;
+      const priceB = b.precioSugerido || 0;
+      const codeA = a.codigo || '';
+      const codeB = b.codigo || '';
+
+      switch (sortOrder) {
+        case 'stock-desc':
+          return stockB !== stockA ? stockB - stockA : tipoA.localeCompare(tipoB);
+        case 'stock-asc':
+          return stockA !== stockB ? stockA - stockB : tipoA.localeCompare(tipoB);
+        case 'alpha-asc':
+          return tipoA.localeCompare(tipoB);
+        case 'alpha-desc':
+          return tipoB.localeCompare(tipoA);
+        case 'price-desc':
+          return priceB !== priceA ? priceB - priceA : tipoA.localeCompare(tipoB);
+        case 'price-asc':
+          return priceA !== priceB ? priceA - priceB : tipoA.localeCompare(tipoB);
+        case 'code-asc':
+          return codeA.localeCompare(codeB, undefined, { numeric: true });
+        default:
+          return 0;
+      }
     });
-  }, [stock, searchTerm, providerFilter, categoryFilter, temporadaFilter, stockQtyFilter]);
+  }, [stock, searchTerm, providerFilter, categoryFilter, temporadaFilter, stockQtyFilter, sortOrder]);
 
   const juntaCompraStats = useMemo(() => {
     const isJunta = (s: any) => Boolean(s.juntaCompra && s.juntaCompra.trim().toUpperCase().includes('JUNTA'));
@@ -572,7 +601,7 @@ export default function Stock() {
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 w-full">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 w-full">
           <div className="relative group">
             <Search className="absolute left-6 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-500 transition-colors" size={20} />
             <input 
@@ -625,6 +654,23 @@ export default function Stock() {
               ))}
             </select>
           </div>
+
+          <div className="relative">
+            <ArrowUpDown className="absolute left-6 top-1/2 -translate-y-1/2 text-emerald-600" size={18} />
+            <select 
+              className="w-full pl-14 pr-8 py-5 rounded-[28px] border-2 border-emerald-100 bg-emerald-50/40 font-black text-xs uppercase tracking-wider text-slate-900 outline-none focus:border-emerald-500 appearance-none shadow-sm cursor-pointer"
+              value={sortOrder}
+              onChange={(e) => { setSortOrder(e.target.value as any); playSound('click'); }}
+            >
+              <option value="stock-desc">ORDEN: MAYOR STOCK ↓</option>
+              <option value="stock-asc">ORDEN: MENOR STOCK ↑</option>
+              <option value="alpha-asc">ORDEN: NOMBRE A → Z</option>
+              <option value="alpha-desc">ORDEN: NOMBRE Z → A</option>
+              <option value="price-desc">ORDEN: MAYOR PRECIO ↓</option>
+              <option value="price-asc">ORDEN: MENOR PRECIO ↑</option>
+              <option value="code-asc">ORDEN: CÓDIGO A → Z</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -638,7 +684,22 @@ export default function Stock() {
                 <th className="px-8 py-7 text-[10px] font-black text-slate-400 uppercase tracking-widest">Código</th>
                 <th className="px-8 py-7 text-[10px] font-black text-slate-400 uppercase tracking-widest">Descripción Producto</th>
                 <th className="px-8 py-7 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">Precio Venta</th>
-                <th className="px-8 py-7 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center">Cant.</th>
+                <th className="px-8 py-7 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSortOrder(prev => prev === 'stock-desc' ? 'stock-asc' : 'stock-desc');
+                      playSound('click');
+                    }}
+                    className={`inline-flex items-center gap-1 uppercase tracking-widest transition-colors ${
+                      sortOrder === 'stock-desc' || sortOrder === 'stock-asc' ? 'text-emerald-600' : 'text-slate-400 hover:text-slate-700'
+                    }`}
+                    title="Ordenar por cantidad de stock"
+                  >
+                    Cant.
+                    {sortOrder === 'stock-desc' ? <ArrowDown size={13} /> : sortOrder === 'stock-asc' ? <ArrowUp size={13} /> : <ArrowUpDown size={12} />}
+                  </button>
+                </th>
                 <th className="px-8 py-7 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center">Promoción</th>
                 {canModify && <th className="px-8 py-7 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center">Gestión</th>}
               </tr>
