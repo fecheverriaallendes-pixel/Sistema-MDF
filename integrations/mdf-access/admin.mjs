@@ -1,4 +1,4 @@
-import {roles} from './identity.mjs'
+import {roles,masterUid,isMaster} from './identity.mjs'
 
 // Only the private server environment can designate the owner and recovery admins.
 // Neither localStorage nor staff documents participate in authorization.
@@ -13,13 +13,13 @@ function active(record,uid){
 }
 export async function manage(auth,config,token,input,now=Math.floor(Date.now()/1000)){
   const {owner,protectedIds}=config
-  check(validUid(owner)&&Array.isArray(protectedIds)&&protectedIds.every(validUid))
+  check(owner===masterUid&&Array.isArray(protectedIds)&&protectedIds.every(validUid))
   const blocked=new Set([owner,'mdf-master',...protectedIds])
   const t=await auth.verifyIdToken(token,true)
   check(t.uid===owner && t.firebase?.sign_in_provider==='password' &&
     Number.isSafeInteger(t.auth_time)&&now>=t.auth_time&&now-t.auth_time<=300 &&
-    t.mdfStaff===true&&t.mdfRole===admin)
-  check(active(await auth.getUser(owner),owner).mdfRole===admin)
+    isMaster(owner,t))
+  check(isMaster(owner,active(await auth.getUser(owner),owner)))
   if(input?.action==='verify') return {verified:true}
   check(config.enabled===true)
   if(input?.action==='list'){
