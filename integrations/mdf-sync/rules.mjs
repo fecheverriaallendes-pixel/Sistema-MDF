@@ -1,0 +1,37 @@
+import {createHmac,timingSafeEqual} from 'node:crypto'
+export const shop='gm4n2r-da.myshopify.com'
+export const location='gid://shopify/Location/91655930010'
+export const held=new Set(['MDF-1183','MDF-1191'])
+export function plan(row,variant) {
+  const {codigo:sku,tipo,precioSugerido:price,stockActual:qty}=row
+  if(held.has(sku)) return {block:'pedido pendiente'}
+  if(!/^MDF-[A-Z0-9-]+$/.test(sku)||typeof tipo!=='string'||!tipo.trim()||
+    !Number.isSafeInteger(qty)||qty<0||!Number.isSafeInteger(price)||price<1||
+    (price<10000 && row.unidad!=='PIEZA')) return {block:'datos o precio'}
+  if(!variant) return qty ? {draft:true} : {}
+  if(variant.sku!==sku||variant.inventoryPolicy!=='DENY'||!variant.inventoryItem.tracked)
+    return {block:'verificar variante'}
+  const q=Object.fromEntries((variant.inventoryItem.inventoryLevel?.quantities||[]).map(x=>[x.name,x.quantity]))
+  if(!Number.isInteger(q.available)||q.committed!==0) return {block:'ubicación o reserva'}
+  if(price<Number(variant.price)*0.5) return {block:'rebaja mayor al 50%'}
+  const result={}
+  if(price!==Number(variant.price)) result.price=price
+  if(qty<q.available) result.quantity=qty
+  if(qty>q.available) result.review='aumento pendiente de conciliación'
+  return result
+}
+export function signed(raw,signature,secret){
+  const expected=createHmac('sha256',secret).update(raw).digest()
+  const actual=Buffer.from(signature||'','base64')
+  return actual.length===expected.length&&timingSafeEqual(expected,actual)
+}
+export function lines(order){
+  if(!Number.isSafeInteger(order.id)||order.test||order.cancelled_at||order.financial_status!=='paid'||!order.line_items?.length)
+    throw Error('revisar pedido')
+  const items=new Map()
+  for(const {sku,quantity} of order.line_items){
+    if(!/^MDF-[A-Z0-9-]+$/.test(sku)||held.has(sku)||!Number.isSafeInteger(quantity)||quantity<1) throw Error('revisar línea')
+    items.set(sku,(items.get(sku)||0)+quantity)
+  }
+  return items
+}
