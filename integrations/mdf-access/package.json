@@ -1,0 +1,20 @@
+{
+  "name": "mdf-access",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --test admin.test.mjs test.mjs ../mdf-sync/test.mjs",
+    "demo": "firebase emulators:exec --only auth --config firebase.demo.json --project demo-mdf-access \"node access-demo.mjs\"",
+    "browser": "firebase emulators:exec --only auth --config firebase.demo.json --project demo-mdf-access \"node browser-demo.mjs\""
+  },
+  "type": "module",
+  "dependencies": {
+    "firebase": "12.19.0",
+    "firebase-admin": "13.10.0",
+    "firebase-tools": "15.40.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1"
+  },
+  "private": true
+}
