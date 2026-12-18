@@ -1,3 +1,4 @@
+import {sale} from './sale.mjs'
 import {session} from './identity.mjs'
 import {publicItem} from './catalog.mjs'
 import {randomUUID} from 'node:crypto'
@@ -32,44 +33,26 @@ export async function team(auth,db,token,input){
  const actions=allowed(user.rol)
  const action=input?.action
  requireOk(actions.length&&input&&Object.getPrototypeOf(input)===Object.prototype)
- if(action==='perfil')return {role:user.rol,actions}
+ if(action==='perfil')return {role:user.rol,actions,name:user.nombre,id:user.id}
  requireOk(actions.includes(action))
  const stock=db.collection('stock'),orders=db.collection('sales'),cases=db.collection('incidents')
  if(action==='catalogo'||action==='stock'){
    const docs=(await stock.get()).docs
    if(action==='catalogo')return docs.map(d=>publicItem(d.data())).filter(Boolean)
-   return docs.map(d=>pick(d.data(),['codigo','tipo','stockActual','unidad']))
+   return docs.map(d=>pick(d.data(),['codigo','tipo','stockActual','unidad','precioSugerido']))
  }
  if(['ventas','despachos','pedidos'].includes(action)){
    const query=user.rol==='Vendedor'?orders.where('vendedorUid','==',user.uid):orders
-   const keys=action==='pedidos'?['numeroVenta','codigoFardo','cantidad','estadoDespacho']:action==='ventas'?['numeroVenta','cliente','cantidad','total','estadoPago','codigoFardo']:['numeroVenta','cliente','telefono','direccion','agencia','estadoDespacho','codigoFardo','cantidad']
-   return (await query.limit(100).get()).docs.filter(d=>action!=='pedidos'||(!d.data().preparadoPor&&d.data().estadoDespacho==='En Preparación')).map(d=>({id:d.id,...pick(d.data(),keys)}))
- }
- if(action==='casos')return (await cases.limit(100).get()).docs.map(d=>({id:d.id,...pick(d.data(),['codigoCaso','cliente','telefono','motivo','estado'])}))
- requireOk(idOK(input.id)|| (action!=='registrar'&&typeof input.id==='string'&&/^[A-Za-z0-9_-]{91,190}$/.test(input.id)))
- if(action==='registrar'){
-   const {codigo,cantidad,cliente,id}=input
-   requireOk(typeof codigo==='string'&&/^MDF-[A-Z0-9-]+$/.test(codigo)&&Number.isSafeInteger(cantidad)&&cantidad>0&&words(cliente,120))
-   const ref=orders.doc(user.uid+'_'+id)
-   return db.runTransaction(async tx=>{
-     const previous=await tx.get(ref)
-     if(previous.exists){
-       const old=previous.data()
-       requireOk(old.vendedorUid===user.uid&&old.codigoFardo===codigo&&old.cantidad===cantidad&&old.cliente===cliente)
-       return {id:ref.id,duplicate:true}
-     }
-     const matches=await tx.get(stock.where('codigo','==',codigo).limit(2))
-     requireOk(matches.size===1)
-     const doc=matches.docs[0],product=publicItem(doc.data())
-     requireOk(product&&product.stockActual>=cantidad&&!['MDF-1191','MDF-1183'].includes(codigo))
-     const total=cantidad*product.precioSugerido
-     requireOk(Number.isSafeInteger(total))
-     const remaining=product.stockActual-cantidad
-     tx.update(doc.ref,{stockActual:remaining,disponible:remaining>0})
-     tx.create(ref,{vendedorUid:user.uid,vendedor:user.nombre,cliente,codigoFardo:codigo,cantidad,total,valorUnitario:product.precioSugerido,estadoPago:'Pendiente',estadoDespacho:'En Preparación',timestamp:new Date().toISOString()})
-     return {id:ref.id,total}
+   const keys=action==='pedidos'?['numeroVenta','codigoFardo','cantidad','estadoDespacho']:action==='ventas'?['numeroVenta','cliente','cantidad','total','estadoPago','codigoFardo','fecha','hora','vendedor','tipoVenta','status','estadoDespacho','valorUnitario','timestamp','enviado']:['numeroVenta','cliente','telefono','direccion','agencia','estadoDespacho','codigoFardo','cantidad','tipoDespacho','fecha','hora','status','enviado','vendedor','estadoPago']
+   return (await query.limit(100).get()).docs.filter(d=>action!=='pedidos'||(!d.data().preparadoPor&&d.data().estadoDespacho==='En Preparación')).map(d=>{
+     const row=d.data()
+     const items=(row.items||[]).map(i=>pick(i,action==='ventas'?['codigoFardo','cantidad','valorUnitario']:['codigoFardo','cantidad']))
+     return {id:d.id,...pick(row,keys),...(items.length?{items}:{})}
    })
  }
+ if(action==='casos')return (await cases.limit(100).get()).docs.map(d=>({id:d.id,...pick(d.data(),['codigoCaso','cliente','telefono','motivo','estado','prioridad','responsable','createdAt','updatedAt','canal'])}))
+ requireOk(idOK(input.id)|| (action!=='registrar'&&typeof input.id==='string'&&/^[A-Za-z0-9_-]{91,190}$/.test(input.id)))
+ if(action==='registrar')return sale(db,user,input)
  if(action==='comentar'){
    requireOk(words(input.text,800))
    const ref=cases.doc(input.id)

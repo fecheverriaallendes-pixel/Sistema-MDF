@@ -18,10 +18,17 @@ export default defineConfig(({ mode }) => {
     return {
       server: {
         port: 3000,
-        host: '0.0.0.0',
+        host: mode==='mdf-demo'?'127.0.0.1':'0.0.0.0',
       },
       plugins: [
         react(),
+        ...(mode==='mdf-demo'?[{
+          name:'mdf-isolated-context',
+          enforce:'pre' as const,
+          resolveId(id:string){
+            if(id.endsWith('/store/GlobalContext'))return path.resolve(__dirname,'integrations/mdf-access/ScopedStore.tsx')
+          }
+        }]:[]),
         {
           name: 'inject-og-image-url',
           transformIndexHtml(html) {

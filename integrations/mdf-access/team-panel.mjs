@@ -1,3 +1,4 @@
+import {mountScreens} from './Screens'
 export async function mountTeam(root,auth){
   const who=auth.currentUser
   const area=document.createElement('section')
@@ -11,10 +12,14 @@ export async function mountTeam(root,auth){
     if(!response.ok||who!==auth.currentUser)throw Error()
     return response.json()
   }
-  const {role,actions}=await call('perfil')
+  const profile=await call('perfil')
+  const {role,actions}=profile
   title.textContent=role
   area.append(title,notice,list)
   root.replaceChildren(area)
+  const slot=document.createElement('div')
+  area.append(slot)
+  const views=mountScreens(slot,profile,call)
   const names={catalogo:'Catálogo',ventas:'Mis ventas',stock:'Inventario',pedidos:'Pedidos por preparar',despachos:'Despachos',casos:'Casos de posventa'}
   const buttons={preparar:'Marcar preparado',despachar:'Enviar a ruta',comentar:'Agregar comentario',registrar:'Registrar venta'}
   async function refresh(){
@@ -46,6 +51,7 @@ export async function mountTeam(root,auth){
               await call(action,data)
               notice.textContent='Cambio guardado en la prueba.'
               await refresh()
+              await views.refresh()
             }catch{notice.textContent='Revisa los datos y el estado del pedido antes de continuar.';button.disabled=false}
           }
           line.append(button)
@@ -55,6 +61,6 @@ export async function mountTeam(root,auth){
     }
     list.replaceChildren(fragment)
   }
-  try{await refresh()}catch(err){area.remove();throw err}
-  return ()=>area.remove()
+  try{await refresh()}catch(err){views.dispose();area.remove();throw err}
+  return ()=>{views.dispose();area.remove()}
 }

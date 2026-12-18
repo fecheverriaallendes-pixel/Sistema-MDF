@@ -33,6 +33,9 @@ for(const collection of ['staff','stock','sales','config']){
   assert.equal(write.status,403)
 }
 console.log('OK: bloqueados accesos directos a cuatro colecciones y filtrado de catálogo')
+const demoRoles=[['Jefe de Bodega',['stock']],['Encargado de Despacho',['stock','despachos']],['Post-Venta',['casos']]]
+const extraKey=crypto.randomUUID()+'X8!'
+for(const [i,[role]] of demoRoles.entries())await provision(server,{name:'Prueba '+i,id:'demo'+i,role},extraKey)
 const password=crypto.randomUUID()+'A9!'
 await provisionMaster(server,password)
 await provision(server,{name:'Equipo Demo',id:'01',role:'Vendedor'},crypto.randomUUID()+'A9!')
@@ -40,8 +43,13 @@ const origin='https://127.0.0.1:9443'
 const config={origin,owner:masterUid,protectedIds:[],enabled:false}
 const handler=endpoint(server,config)
 const result=await build({bundle:true,write:false,entryPoints:['../../index.tsx'],
-  define:{'import.meta.env.MODE':'"mdf-demo"'},external:['./App','./store/GlobalContext'],metafile:true})
+  define:{'import.meta.env.MODE':'"mdf-demo"'},external:['./App'],plugins:[{name:'demo-context',setup(b){
+    b.onResolve({filter:/\/store\/GlobalContext$/},()=>({path:process.cwd()+'/ScopedStore.tsx'}))
+  }}],metafile:true})
 assert.ok(!Object.keys(result.metafile.inputs).some(x=>x.includes('GlobalContext')))
+const today=new Date().toISOString()
+await db.doc('sales/order').set({vendedorUid:'mdf-01',numeroVenta:200,cliente:'Comprador ficticio',fecha:today.slice(0,10),hora:'11:00',timestamp:today,status:'Pendiente',tipoVenta:'Normal',codigoFardo:'MDF-001',cantidad:1,valorUnitario:150000,total:150000,estadoPago:'Pagado',estadoDespacho:'En Preparación',tipoDespacho:'Domicilio',vendedor:'Equipo Demo',telefono:'',direccion:'Prueba'})
+await db.doc('incidents/example').set({codigoCaso:'PV-001',cliente:'Comprador ficticio',telefono:'',estado:'Nuevo',canal:'WhatsApp',motivo:'Consulta de prueba',prioridad:'Media',responsable:'Prueba',createdAt:today,updatedAt:today})
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'})
 try{
  const page=await browser.newPage()
@@ -97,6 +105,32 @@ try{
    await page.locator('input[type=password]').fill(value)
    await page.getByText('Entrar',{exact:true}).click()
  }
+ const checkScreens=async actions=>{
+    const nav=page.getByRole('navigation',{name:'Pantallas del Cuaderno'})
+    await nav.waitFor()
+    assert.equal(await nav.locator('button').count(),actions.length)
+    for(const [i,action] of actions.entries()){
+      await nav.locator('button').nth(i).click()
+      const region=page.locator('[data-screen="'+action+'"]')
+      await region.locator('div > *').first().waitFor({state:'attached'})
+      if(action==='registrar'){
+        await region.getByPlaceholder('NOMBRE COMPLETO DEL CLIENTE').fill('DEMO LOCAL')
+        await region.locator('input[type=tel]').fill('000000000')
+        await region.locator('input[list=stock-suggestions]').fill('MDF-001')
+        await region.getByPlaceholder('VALOR',{exact:true}).fill('150000')
+        await region.locator('button[type=submit]').click()
+        for(let n=0;n<25;n++){
+          const snapshot=await db.doc('stock/a').get()
+          if(snapshot.data().stockActual===2)break
+          await new Promise(done=>setTimeout(done,100))
+        }
+        assert.equal((await db.doc('stock/a').get()).data().stockActual,2)
+        assert.equal((await db.doc('config/sales_counter').get()).data().lastSaleNumber,201)
+        console.log('OK: venta desde formulario real en emulador')
+      }
+      console.log('OK: pantalla '+action)
+    }
+ }
  await login(crypto.randomUUID())
  await page.getByText(/No se pudo iniciar/).waitFor()
  await login(password)
@@ -108,7 +142,7 @@ try{
  config.enabled=true
  await verify.click()
  await page.getByText(/Elige un trabajador/).waitFor()
- assert.equal(await page.locator('select option').count(),2)
+ assert.equal(await page.locator('select option').count(),5)
  await page.locator('select').selectOption('mdf-01')
  const key=crypto.randomUUID()+'X8!'
  for(const field of await page.locator('fieldset input').all())await field.fill(key)
@@ -120,10 +154,18 @@ try{
  await page.getByLabel('Usuario',{exact:true}).fill('Equipo Demo')
  await login(key)
  await page.getByText('Mis ventas',{exact:true}).waitFor()
+ await checkScreens(['registrar','ventas'])
  assert.equal(await verify.count(),0)
  assert.equal(await page.getByText('Enviar a ruta',{exact:true}).count(),0)
  await page.getByText('Cerrar sesión de prueba').click()
  await page.getByText(/Sesión de prueba cerrada/).waitFor()
+ for(const [i,[role,actions]] of demoRoles.entries()){
+   await page.getByLabel('Usuario',{exact:true}).fill('Prueba '+i)
+   await login(extraKey)
+   await checkScreens(actions)
+   await page.getByText('Cerrar sesión de prueba').click()
+   await page.getByText(/Sesión de prueba cerrada/).waitFor()
+ }
  await page.getByLabel('Usuario',{exact:true}).fill('ADMINISTRADOR MAESTRO')
  await login(password)
  await verify.waitFor()

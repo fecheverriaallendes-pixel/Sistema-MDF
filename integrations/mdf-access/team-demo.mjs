@@ -66,4 +66,21 @@ assert.equal('couponValue' in (await support('casos'))[0],false)
 await auth.setCustomUserClaims('mdf-support',{mdfStaff:false})
 await assert.rejects(support('casos'))
 console.log('OK: posventa, permisos retirados, protección del Maestro y datos privados')
+const second=db.doc('stock/two')
+await second.set({codigo:'MDF-600',tipo:'Prueba B',precioSugerido:90000,stockActual:2})
+const note={id:'nota',cliente:'Demo',items:[{codigoFardo:'MDF-600',cantidad:1},{codigoFardo:'MDF-500',cantidad:2}]}
+await assert.rejects(sell('registrar',note))
+assert.equal((await second.get()).data().stockActual,2)
+note.items[1].cantidad=1
+note.items[0].valorUnitario=90
+await assert.rejects(sell('registrar',note))
+note.items[0].valorUnitario=90000
+const result=await sell('registrar',note)
+assert.equal(result.total,210000)
+assert.equal(result.numeroVenta,2)
+assert.equal((await sell('registrar',note)).duplicate,true)
+assert.equal((await item.get()).data().stockActual,0)
+assert.equal((await second.get()).data().stockActual,1)
+assert.equal((await db.doc('config/sales_counter').get()).data().lastSaleNumber,2)
+console.log('OK: nota de dos artículos, bloqueo por stock y precio, numeración y reintento')
 await db.terminate()
