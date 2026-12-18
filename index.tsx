@@ -1,19 +1,20 @@
-
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
-import { StoreProvider } from './store/GlobalContext';
 
 const rootElement = document.getElementById('root');
-if (!rootElement) {
-  throw new Error("Could not find root element to mount to");
-}
+if (!rootElement) throw new Error('No se encontró el contenedor de MDF');
 
-const root = ReactDOM.createRoot(rootElement);
-root.render(
-  <React.StrictMode>
-    <StoreProvider>
-      <App />
-    </StoreProvider>
-  </React.StrictMode>
-);
+async function start(root: HTMLElement) {
+  if (import.meta.env.MODE === 'mdf-demo') {
+    const {mountDemo} = await import('./integrations/mdf-access/CuadernoDemo');
+    await mountDemo(root);
+    return;
+  }
+  const [{default: App}, {StoreProvider}] = await Promise.all([
+    import('./App'), import('./store/GlobalContext')
+  ]);
+  ReactDOM.createRoot(root).render(
+    <React.StrictMode><StoreProvider><App /></StoreProvider></React.StrictMode>
+  );
+}
+void start(rootElement);

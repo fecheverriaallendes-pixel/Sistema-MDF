@@ -6,7 +6,7 @@ export function publicItem(row){
     !Number.isSafeInteger(precioSugerido)||precioSugerido<1||
     (unidad!=='PIEZA'&&precioSugerido<10000)) return null
   const out={id:codigo,codigo,stockActual,precioSugerido}
-  for(const key of ['tipo','categoria','unidad','temporada','generoSegmento','estilo','tallas','pesoKg','peso','calidad','descripcion']){
+  for(const key of ['tipo','proveedor','categoria','unidad','temporada','generoSegmento','estilo','tallas','pesoKg','peso','calidad','descripcion']){
     const x=row[key]
     if(typeof x==='string'||Number.isFinite(x)) out[key]=x
   }
