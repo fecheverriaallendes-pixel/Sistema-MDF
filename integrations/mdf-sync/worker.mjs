@@ -29,7 +29,7 @@ async function api(query,variables={}){
   if(errors?.length||!data||Object.values(data).some(x=>x?.userErrors?.length)) throw Error('Revisar operación Shopify')
   return data
 }
-async function sync(sku){
+async function sync(sku,restock){
   if(!/^MDF-[A-Z0-9-]+$/.test(sku)) return console.warn('Código inválido')
   const match=await db.collection('stock').where('codigo','==',sku).limit(2).get()
   if(match.size!==1) return console.warn(sku,'ausente o duplicado')
@@ -41,7 +41,7 @@ async function sync(sku){
     {q:'sku:"'+sku+'"',loc:location})
   if(store.myshopifyDomain!==shop||store.currencyCode!=='CLP') throw Error('Tienda incorrecta')
   if(productVariants.nodes.length>1) return console.warn(sku,'duplicado')
-  const v=productVariants.nodes[0], action=plan(row,v)
+  const v=productVariants.nodes[0], action=plan(row,v,restock?.version.isEqual(doc.updateTime)?restock:undefined)
   if(!Object.keys(action).length) return
   console.log(live?'plan':'simulación',sku,action)
   if(!live||action.block||!(await doc.ref.get()).updateTime?.isEqual(doc.updateTime)) return
@@ -63,7 +63,7 @@ async function sync(sku){
         changeFromQuantity:before,quantity:action.quantity}]}})
   }
 }
-const pending=new Set()
+const pending=new Set(), previous=new Map(), increases=new Map()
 let busy=false
 function enqueue(codes){
   for(const code of codes) pending.add(code)
@@ -74,13 +74,31 @@ async function drain(){
   while(pending.size){
     const sku=pending.values().next().value
     pending.delete(sku)
-    try{await sync(sku)}catch(e){console.error(sku,e.message)}
+    const event=increases.get(sku)
+    increases.delete(sku)
+    try{await sync(sku,event)}catch(e){console.error(sku,e.message)}
     await sleep(200)
   }
   busy=false
 }
 db.collection('stock').onSnapshot(snap=>{
-  enqueue(snap.docChanges().map(c=>c.doc.data().codigo))
+  const changed=[]
+  for(const {type,doc} of snap.docChanges()){
+    const {codigo:sku,stockActual:after}=doc.data()
+    const old=previous.get(doc.id)
+    increases.delete(sku)
+    if(old && old.sku!==sku) increases.delete(old.sku)
+    if(type==='removed'){
+      previous.delete(doc.id)
+      console.warn('Eliminado, revisar en Shopify',sku)
+      continue
+    }
+    if(type==='modified' && old?.sku===sku && Number.isSafeInteger(old.qty) && after>old.qty)
+      increases.set(sku,{sku,before:old.qty,after,version:doc.updateTime})
+    previous.set(doc.id,{sku,qty:after})
+    changed.push(sku)
+  }
+  enqueue(changed)
 },()=>process.exit(1))
 setInterval(async()=>{
   try{enqueue((await db.collection('stock').select('codigo').get()).docs.map(d=>d.data().codigo))}

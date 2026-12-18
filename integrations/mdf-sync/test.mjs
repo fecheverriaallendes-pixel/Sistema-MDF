@@ -33,3 +33,22 @@ test('dos eventos de un pedido descuentan una vez',async()=>{
  assert.equal(await receive(db,order),'duplicate')
  assert.equal(stock,2)
 })
+test('reposición sólo con saldo anterior y destino exactos',()=>{
+ const item={...row,stockActual:5},event={sku,before:2,after:5}
+ assert.equal(plan(item,v,event).quantity,5)
+ for(const patch of [{sku:'MDF-005'},{before:3},{after:4}]){
+   assert.equal(plan(item,v,{...event,...patch}).quantity,undefined)
+ }
+ assert.equal(plan(item,v).quantity,undefined)
+ const reserved=structuredClone(v)
+ reserved.inventoryItem.inventoryLevel.quantities[1].quantity=1
+ assert.ok(plan(item,reserved,event).block)
+})
+test('pedido rechazado si hay faltantes, sin aplicar parte de la venta',async()=>{
+ let writes=0
+ const db={collection:()=>({doc:()=>1,where:(_,__,code)=>({limit:()=>code})}),runTransaction:fn=>fn({
+ get:async key=>key===1?{exists:false}:{size:1,docs:[{ref:key,data:()=>({stockActual:key===sku?10:0})}]},
+ update:()=>writes++,create:()=>writes++})}
+ await assert.rejects(receive(db,{id:333,financial_status:'paid',line_items:[{sku,quantity:1},{sku:'MDF-003',quantity:2}]}))
+ assert.equal(writes,0)
+})

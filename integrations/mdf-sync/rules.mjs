@@ -2,7 +2,7 @@ import {createHmac,timingSafeEqual} from 'node:crypto'
 export const shop='gm4n2r-da.myshopify.com'
 export const location='gid://shopify/Location/91655930010'
 export const held=new Set(['MDF-1183','MDF-1191'])
-export function plan(row,variant) {
+export function plan(row,variant,restock) {
   const {codigo:sku,tipo,precioSugerido:price,stockActual:qty}=row
   if(held.has(sku)) return {block:'pedido pendiente'}
   if(!/^MDF-[A-Z0-9-]+$/.test(sku)||typeof tipo!=='string'||!tipo.trim()||
@@ -17,7 +17,11 @@ export function plan(row,variant) {
   const result={}
   if(price!==Number(variant.price)) result.price=price
   if(qty<q.available) result.quantity=qty
-  if(qty>q.available) result.review='aumento pendiente de conciliación'
+  if(qty>q.available) {
+    if(restock?.sku===sku && restock.before===q.available && restock.after===qty && q.available>=0)
+      result.quantity=qty
+    else result.review='aumento pendiente de conciliación'
+  }
   return result
 }
 export function signed(raw,signature,secret){
