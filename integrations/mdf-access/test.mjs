@@ -1,0 +1,30 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {alias,session} from './identity.mjs'
+import {provision} from './provision.mjs'
+import {publicItem} from './catalog.mjs'
+test('alias estable y sin correo personal',async()=>{
+ assert.equal(await alias('  Ana   Pérez '),await alias('ANA PÉREZ'))
+ assert.notEqual(await alias('Ana Pérez'),await alias('Ana Perez'))
+ await assert.rejects(alias(' '))
+})
+test('sesión sin permisos, anónima o con rol inválido denegada',()=>{
+ const claims={firebase:{sign_in_provider:'password'},mdfStaff:true,mdfRole:'Vendedor',mdfId:'7',mdfName:'Ana'}
+ assert.equal(session('uid',claims).rol,'Vendedor')
+ for(const change of [{mdfStaff:false},{firebase:{sign_in_provider:'anonymous'}},{mdfRole:'unknown'}])
+   assert.throws(()=>session('uid',{...claims,...change}))
+})
+test('no habilitar cuenta si falló la asignación de permisos',async()=>{
+ const calls=[]
+ const auth={createUser:async data=>calls.push(data.disabled),setCustomUserClaims:async()=>{throw Error('mock')},updateUser:async()=>calls.push(false)}
+ const row={id:'7',role:'Vendedor',name:'Ana'}
+ await assert.rejects(provision(auth,row,'1234'))
+ await assert.rejects(provision(auth,row,crypto.randomUUID()))
+ assert.deepEqual(calls,[true])
+})
+test('no copiar costos, datos privados, campos nuevos o anidados',()=>{
+ const r={codigo:'MDF-123',tipo:'Prueba',precioSugerido:250000,stockActual:1}
+ assert.deepEqual(publicItem({...r,precioCosto:12,usuario:'a',tallas:{otro:2}}),{...r,id:r.codigo})
+ assert.equal(publicItem({...r,stockActual:0}),null)
+ assert.equal(publicItem({...r,precioSugerido:250}),null)
+})
