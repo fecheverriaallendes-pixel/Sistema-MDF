@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict'
+import {initializeApp} from 'firebase-admin/app'
+import {getFirestore} from 'firebase-admin/firestore'
+import {getAuth} from 'firebase-admin/auth'
+import {initializeApp as app} from 'firebase/app'
+import {initializeAuth,inMemoryPersistence,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth'
+import {provision} from './provision.mjs'
+import {alias} from './identity.mjs'
+import {team} from './team.mjs'
+import {manage} from './admin.mjs'
+const projectId='demo-mdf-access'
+assert.equal(process.env.GCLOUD_PROJECT,projectId)
+assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8086')
+assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'127.0.0.1:9099')
+const server=initializeApp({projectId}),db=getFirestore(server),auth=getAuth(server)
+async function create(id,role){
+ const name='Demo '+id, key=crypto.randomUUID()+'!A7'
+ await provision(auth,{id,name,role},key)
+ const client=initializeAuth(app({projectId,apiKey:'demo-only'},id),{persistence:inMemoryPersistence})
+ connectAuthEmulator(client,'http://127.0.0.1:9099',{disableWarnings:true})
+ const {user}=await signInWithEmailAndPassword(client,await alias(name),key)
+ const token=await user.getIdToken()
+ await assert.rejects(manage(auth,{owner:'mdf-master',protectedIds:[],enabled:true},token,{action:'list'}))
+ return (action,data={})=>team(auth,db,token,{action,...data})
+}
+const sell=await create('seller','Vendedor'),other=await create('other','Vendedor')
+const pack=await create('warehouse','Jefe de Bodega'),dispatch=await create('delivery','Encargado de Despacho')
+const support=await create('support','Post-Venta')
+const noRole=await create('other2','Otro Personal')
+await assert.rejects(noRole('perfil'))
+const item=db.doc('stock/one')
+await item.set({codigo:'MDF-500',tipo:'Lote demo',stockActual:3,precioSugerido:120000,precioCosto:27000})
+const sale={id:'demo',codigo:'MDF-500',cantidad:2,cliente:'Cliente ficticio',total:1,rol:'Administrador'}
+const {id,total}=await sell('registrar',sale)
+assert.equal(total,240000)
+assert.equal((await sell('registrar',sale)).duplicate,true)
+await assert.rejects(sell('registrar',{...sale,cantidad:1}))
+await assert.rejects(other('registrar',sale))
+assert.equal((await item.get()).data().stockActual,1)
+assert.equal((await other('ventas')).length,0)
+assert.equal((await sell('ventas')).length,1)
+assert.equal('precioCosto' in (await sell('catalogo'))[0],false)
+console.log('OK: ventas propias, precio de servidor, stock y reintento')
+for(const call of [sell,other,pack,dispatch,support]){
+ for(const action of ['config','personal','sueldos','cambiarClave','editarPrecio','pagar'])await assert.rejects(call(action,{id,rol:'Administrador'}))
+}
+for(const call of [sell,dispatch,support])await assert.rejects(call('preparar',{id}))
+for(const call of [sell,pack,support])await assert.rejects(call('despachar',{id}))
+for(const call of [sell,pack,dispatch])await assert.rejects(call('casos'))
+assert.equal('precioCosto' in (await pack('stock'))[0],false)
+assert.equal('total' in (await dispatch('despachos'))[0],false)
+await assert.rejects(dispatch('despachar',{id}))
+await pack('preparar',{id})
+await assert.rejects(dispatch('despachar',{id}))
+await db.doc('sales/'+id).update({tipoDespacho:'Domicilio',estadoPago:'Pagado'})
+await dispatch('despachar',{id})
+await assert.rejects(dispatch('despachar',{id}))
+assert.equal((await db.doc('sales/'+id).get()).data().estadoDespacho,'En Ruta')
+console.log('OK: preparación y despacho por perfiles distintos, sin editar pagos')
+await db.doc('incidents/case').set({estado:'Nuevo',couponValue:9000,comments:[]})
+await support('comentar',{id:'case',text:'Revisado',couponValue:100})
+const doc=(await db.doc('incidents/case').get()).data()
+assert.equal(doc.couponValue,9000)
+assert.equal(doc.comments[0].user,'Demo support')
+assert.equal('couponValue' in (await support('casos'))[0],false)
+await auth.setCustomUserClaims('mdf-support',{mdfStaff:false})
+await assert.rejects(support('casos'))
+console.log('OK: posventa, permisos retirados, protección del Maestro y datos privados')
+await db.terminate()

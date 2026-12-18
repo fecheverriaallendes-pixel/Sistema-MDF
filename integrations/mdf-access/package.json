@@ -4,7 +4,8 @@
   "scripts": {
     "test": "node --test admin.test.mjs test.mjs ../mdf-sync/test.mjs",
     "demo": "firebase emulators:exec --only auth --config firebase.demo.json --project demo-mdf-access \"node access-demo.mjs\"",
-    "browser": "firebase emulators:exec --only auth,firestore --config firebase.demo.json --project demo-mdf-access \"node browser-demo.mjs\""
+    "browser": "firebase emulators:exec --only auth,firestore --config firebase.demo.json --project demo-mdf-access \"node browser-demo.mjs\"",
+    "team": "firebase emulators:exec --only auth,firestore --config firebase.demo.json --project demo-mdf-access \"node team-demo.mjs\""
   },
   "type": "module",
   "dependencies": {

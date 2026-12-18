@@ -1,3 +1,4 @@
+import {team} from './team.mjs'
 import {receive} from '../mdf-sync/orders.mjs'
 import {existsSync} from 'node:fs'
 import {chromium} from 'playwright-core'
@@ -57,6 +58,13 @@ try{
    if(req.url()===origin+'/assets/mdf-logo.png' && existsSync('../../public/assets/mdf-logo.png'))return route.fulfill({path:'../../public/assets/mdf-logo.png'})
    if(req.url()===origin+'/app.js')return route.fulfill({contentType:'application/javascript',body:result.outputFiles[0].text})
    if(req.url()===origin+'/api/catalogo')return route.fulfill({json:await catalog(db)})
+   if(req.url()===origin+'/api/equipo'){
+     try{
+       const token=(await req.allHeaders()).authorization.slice(7)
+       const json=await team(server,db,token,req.postDataJSON())
+       return route.fulfill({json})
+     }catch{return route.fulfill({status:403})}
+   }
    if(req.url()===origin+'/api/resumen'){
      try{
        const token=(await req.allHeaders()).authorization.slice(7)
@@ -109,6 +117,14 @@ try{
  await page.getByText(/Clave actualizada/).waitFor()
  await page.getByText('Cerrar sesión de prueba').click()
  await page.getByText(/Sesión de prueba cerrada/).waitFor()
+ await page.getByLabel('Usuario',{exact:true}).fill('Equipo Demo')
+ await login(key)
+ await page.getByText('Mis ventas',{exact:true}).waitFor()
+ assert.equal(await verify.count(),0)
+ assert.equal(await page.getByText('Enviar a ruta',{exact:true}).count(),0)
+ await page.getByText('Cerrar sesión de prueba').click()
+ await page.getByText(/Sesión de prueba cerrada/).waitFor()
+ await page.getByLabel('Usuario',{exact:true}).fill('ADMINISTRADOR MAESTRO')
  await login(password)
  await verify.waitFor()
  console.log('OK: formulario, verificación previa, renovación, cierre y reingreso maestro')

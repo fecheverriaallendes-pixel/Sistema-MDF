@@ -39,7 +39,7 @@ export async function mountDemo(root:HTMLElement){
   root.appendChild(summary)
   onAuthStateChanged(auth,async user=>{
     summary.textContent=''
-    if(!user)return
+    if(!user || user.uid!=='mdf-master')return
     try{
       const response=await fetch('/api/resumen',{cache:'no-store',headers:{Authorization:'Bearer '+await user.getIdToken()}})
       if(!response.ok)throw Error()

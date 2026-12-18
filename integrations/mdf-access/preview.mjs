@@ -1,3 +1,4 @@
+import {mountTeam} from './team-panel.mjs'
 import {loginMdf,logoutMdf} from './client.mjs'
 import {masterName} from './identity.mjs'
 import {mountPanel} from './panel.mjs'
@@ -9,9 +10,9 @@ export async function mountAccess(root,auth){
   await auth.authStateReady()
   if(auth.currentUser)throw Error('Conserva tu sesión abierta y usa una ventana privada para la prueba.')
   root.innerHTML=`<main lang="es"><small>CUADERNO MDF · ENTORNO DE PRUEBA</small>
-    <h1>Acceso maestro</h1>
+    <h1>Acceso del equipo</h1>
     <p>Usa solo la cuenta de prueba. No escribas tu clave real.</p>
-    <form><label>Usuario <input readonly autocomplete="off"></label>
+    <form><label>Usuario <input required autocomplete="off"></label>
     <label>Clave de prueba <input type="password" required autocomplete="off"></label>
     <button>Entrar</button></form>
     <p role="status"></p><section></section><button hidden type="button">Cerrar sesión de prueba</button></main>`
@@ -24,13 +25,13 @@ export async function mountAccess(root,auth){
     event.preventDefault()
     submit.disabled=true
     try{
-      const account=await loginMdf(auth,masterName,key.value)
-      if(!account.isMaster){await logoutMdf(auth);throw Error()}
-      dispose=mountPanel(slot,auth)
-      msg.textContent='Sesión maestra de prueba iniciada.'
+      const account=await loginMdf(auth,user.value,key.value)
+
+      dispose=account.isMaster?mountPanel(slot,auth):await mountTeam(slot,auth)
+      msg.textContent='Sesión de prueba iniciada.'
       form.hidden=true
       exit.hidden=false
-    }catch{msg.textContent='No se pudo iniciar sesión. Revisa la clave de prueba.'}
+    }catch{await logoutMdf(auth);slot.replaceChildren();msg.textContent='No se pudo iniciar sesión. Revisa la clave de prueba.'}
     finally{key.value='';submit.disabled=false}
   }
   exit.onclick=async()=>{
