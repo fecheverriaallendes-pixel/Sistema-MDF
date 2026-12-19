@@ -143,3 +143,13 @@ test('un reintento con stock agotado o datos inválidos no deja stock negativo',
   for(const args of [[0,1],[2,3],[undefined,1],['3',1],[2,-1],[2,0],[2,0.5]])
     assert.throws(()=>afterSale(...args))
 })
+test('excepciones permanecen manuales incluso al cambiar indicador, precio o saldo',()=>{
+ for(const codigo of ['MDF-641','MDF-870']){
+  const variant={...v,sku:codigo}
+  for(const stockActual of [0,1,3])for(const disponible of [false,true,undefined]){
+    const item={...row,codigo,stockActual,disponible}
+    for(const target of [undefined,variant,{...variant,price:'140000'}])
+      assert.deepEqual(plan(item,target,{sku:codigo,before:2,after:stockActual}),{block:'gestión manual'})
+  }
+ }
+})

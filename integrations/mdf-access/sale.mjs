@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import {publicItem} from './catalog.mjs'
+import {saleItem} from './catalog.mjs'
 function check(ok){if(!ok)throw Error('Revisar datos o disponibilidad')}
 export async function sale(db,user,input){
  check(process.env.GCLOUD_PROJECT==='demo-mdf-access'&&process.env.FIRESTORE_EMULATOR_HOST==='127.0.0.1:8086')
@@ -43,7 +43,7 @@ export async function sale(db,user,input){
      const {codigoFardo,cantidad}=line
      const snapshot=await tx.get(db.collection('stock').where('codigo','==',codigoFardo).limit(2))
      check(snapshot.size===1)
-     const doc=snapshot.docs[0],item=publicItem(doc.data())
+     const doc=snapshot.docs[0],item=saleItem(doc.data())
      check(item&&cantidad<=item.stockActual)
      const valorUnitario=item.precioSugerido
      check(line.valorUnitario===undefined||line.valorUnitario===valorUnitario)

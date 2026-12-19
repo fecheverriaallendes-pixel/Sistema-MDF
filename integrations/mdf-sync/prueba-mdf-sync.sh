@@ -16,6 +16,8 @@ cat > rules.mjs <<'END_JS'
 import {createHmac,timingSafeEqual} from 'node:crypto'
 export const shop='gm4n2r-da.myshopify.com'
 export const location='gid://shopify/Location/91655930010'
+// Excepciones solicitadas por el titular. No dependen del indicador disponible.
+export const manualSku=sku=>sku==='MDF-641'||sku==='MDF-870'
 const confirmedPrices=new Map([['MDF-1183',250000],['MDF-1191',150000],['MDF-466',6000]])
 export function confirmedPriceOK({codigo,precioSugerido,unidad}){
   return !confirmedPrices.has(codigo) || (precioSugerido===confirmedPrices.get(codigo) &&
@@ -25,6 +27,7 @@ export function confirmedPriceOK({codigo,precioSugerido,unidad}){
 const cancelledOrders=new Set([19108251467930,19108751769754])
 export function plan(row,variant,restock) {
   const {codigo:sku,tipo,precioSugerido:price,stockActual:qty}=row
+  if(manualSku(sku)) return {block:"gestión manual"}
   if(confirmedPrices.has(sku) && (!confirmedPriceOK(row)||!variant||Number(variant.price)!==price)) return {block:'verificar precio confirmado'}
   if(variant?.product?.status==='ARCHIVED') return {block:'ficha archivada'}
   if(!/^MDF-[A-Z0-9-]+$/.test(sku)||typeof tipo!=='string'||!tipo.trim()||

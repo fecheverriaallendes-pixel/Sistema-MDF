@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {alias,session} from './identity.mjs'
 import {provision} from './provision.mjs'
-import {publicItem} from './catalog.mjs'
+import {publicItem,saleItem} from './catalog.mjs'
 test('alias estable y sin correo personal',async()=>{
  assert.equal(await alias('  Ana   Pérez '),await alias('ANA PÉREZ'))
  assert.notEqual(await alias('Ana Pérez'),await alias('Ana Perez'))
@@ -38,7 +38,16 @@ test('protecciones también aplican al catálogo de lectura',()=>{
     const row={tipo:'Lote',codigo,precioSugerido,unidad,stockActual:1}
     assert.ok(publicItem(row))
     assert.equal(publicItem({...row,precioSugerido:precioSugerido/10}),null)
-    assert.equal(publicItem({...row,disponible:false}),null)
+    assert.equal(saleItem({...row,disponible:false}),null)
     assert.equal(publicItem({...row,stockActual:0,disponible:true}),null)
   }
+})
+test('catálogo público por saldo, indicador interno separado',()=>{
+ for(const codigo of ['MDF-641','MDF-870','MDF-123']){
+  const row={codigo,stockActual:1,disponible:false,tipo:'Prueba',precioSugerido:140000}
+  assert.equal(publicItem(row).stockActual,1)
+  assert.equal(saleItem(row),null)
+  assert.equal(publicItem({...row,stockActual:0,disponible:true}),null)
+  assert.equal('disponible' in publicItem(row),false)
+ }
 })

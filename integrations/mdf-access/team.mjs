@@ -1,6 +1,6 @@
 import {sale} from './sale.mjs'
 import {session} from './identity.mjs'
-import {publicItem} from './catalog.mjs'
+import {saleItem} from './catalog.mjs'
 import {randomUUID} from 'node:crypto'
 
 const sales=['catalogo','ventas','registrar']
@@ -38,7 +38,7 @@ export async function team(auth,db,token,input){
  const stock=db.collection('stock'),orders=db.collection('sales'),cases=db.collection('incidents')
  if(action==='catalogo'||action==='stock'){
    const docs=(await stock.get()).docs
-   if(action==='catalogo')return docs.map(d=>publicItem(d.data())).filter(Boolean)
+   if(action==='catalogo')return docs.map(d=>saleItem(d.data())).filter(Boolean)
    return docs.map(d=>pick(d.data(),['codigo','tipo','stockActual','unidad','precioSugerido']))
  }
  if(['ventas','despachos','pedidos'].includes(action)){

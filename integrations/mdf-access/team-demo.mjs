@@ -115,4 +115,27 @@ assert.equal(summary['Saldo cero marcado disponible'],1)
 assert.equal(summary['Saldo positivo marcado no disponible'],1)
 assert.ok(!JSON.stringify(summary).includes('Nunca mostrar'))
 console.log('OK: diagnóstico de equipo y disponibilidad sin datos personales')
+import {receive} from '../mdf-sync/orders.mjs'
+import {catalog} from './catalog-server.mjs'
+const special=['MDF-641','MDF-870']
+for(const codigo of special){
+ await db.doc('stock/'+codigo).set({codigo,tipo:'Demo',stockActual:1,disponible:false,precioSugerido:140000})
+}
+const visible=await catalog(db)
+for(const codigo of special){
+ assert.ok(visible.some(r=>r.codigo===codigo))
+ assert.ok(!(await sell('catalogo')).some(r=>r.codigo===codigo))
+ await assert.rejects(sell('registrar',{id:'check-'+codigo,cliente:'Demo',codigo,cantidad:1}))
+}
+const order={id:223344,financial_status:'paid',line_items:[...special,'MDF-600'].map(sku=>({sku,quantity:1}))}
+assert.equal(await receive(db,order),'manual-review')
+assert.equal(await receive(db,order),'duplicate')
+assert.equal((await second.get()).data().stockActual,0)
+assert.deepEqual((await db.doc('mdfSyncOrders/223344').get()).data().manualReview,{'MDF-641':1,'MDF-870':1})
+for(const codigo of special){
+ const data=(await db.doc('stock/'+codigo).get()).data()
+ assert.equal(data.stockActual,1)
+ assert.equal(data.disponible,false)
+}
+console.log('OK: consulta pública, excepciones, pedido mixto y reintento')
 await db.terminate()
