@@ -93,3 +93,35 @@ test('reserva en bodega o dato de reserva ausente impide modificar la ficha',()=
  copy.inventoryItem.inventoryLevel.quantities.pop()
  assert.ok(plan(row,copy).block)
 })
+import {readShop,preview,identityQuery,catalogQuery,ordersQuery} from './preview.mjs'
+import {lines,shop,location} from './rules.mjs'
+const access={id:'gid://shopify/AppInstallation/1102888042650',accessScopes:['write_products','read_orders','read_locations','write_inventory'].map(handle=>({handle}))}
+const catalog=(after)=>({shop:{myshopifyDomain:shop,currencyCode:'CLP'},location:{id:location,isActive:true},productVariants:{nodes:[{...v,sku:after?'MDF-200':sku}],pageInfo:{hasNextPage:!after,endCursor:'next'}}})
+const simulate=async(query,vars)=>query===identityQuery?{currentAppInstallation:access}:query===catalogQuery?catalog(vars.after):query===ordersQuery?{orders:{nodes:[]}}:assert.fail()
+test('lectura paginada sin mutaciones, también con tienda sin pedidos',async()=>{
+ assert.deepEqual((await readShop(simulate)).map(i=>i.sku),[sku,'MDF-200'])
+})
+test('rechaza otra instalación, permiso ausente, cursor repetido y ubicación incorrecta',async()=>{
+ for(const bad of [{...access,id:'otra'},{...access,accessScopes:[]}]){
+   await assert.rejects(readShop(async()=>({currentAppInstallation:bad})),/Instalación|permiso/)
+ }
+ for(const bad of [catalog(null),{...catalog(null),location:{id:location,isActive:false}}]){
+   await assert.rejects(readShop(async q=>q===catalogQuery?bad:simulate(q)),/Paginación|ubicación/)
+ }
+})
+test('no duplica productos ni imprime claves o datos de fichas en los diagnósticos',()=>{
+ const report=preview([row,row,{...row,codigo:'MDF-NEW',stockActual:2,tipo:'PRIVADO'}],[v])
+ assert.deepEqual(report.issues,[[sku,'Código duplicado'],['MDF-NEW','Candidato a borrador']])
+ assert.ok(!JSON.stringify(report).includes('PRIVADO'))
+})
+test('los pedidos cancelados se excluyen por ID y los SKU aceptan ventas nuevas a precio confirmado',()=>{
+ for(const [codigo,precioSugerido] of [['MDF-1183',250000],['MDF-1191',150000],['MDF-466',6000]]){
+   const item={...row,codigo,precioSugerido,unidad:codigo==='MDF-466'?'PIEZA':'FARDO'}
+   const variant={...v,sku:codigo,price:String(precioSugerido)}
+   assert.equal(plan(item,variant).quantity,0)
+   assert.ok(plan({...item,precioSugerido:precioSugerido/1000},variant).block)
+   assert.ok(plan(item,{...variant,price:'150'}).block)
+   assert.equal(lines({...event,line_items:[{sku:codigo,quantity:1}]}).get(codigo),1)
+ }
+})
+test('ficha archivada no se actualiza',()=>assert.ok(plan(row,{...v,product:{status:'ARCHIVED'}}).block))

@@ -1,12 +1,14 @@
 import {createHmac,timingSafeEqual} from 'node:crypto'
 export const shop='gm4n2r-da.myshopify.com'
 export const location='gid://shopify/Location/91655930010'
-export const held=new Set(['MDF-1183','MDF-1191'])
+const confirmedPrices=new Map([['MDF-1183',250000],['MDF-1191',150000],['MDF-466',6000]])
 // Exclude historic cancellations even after the SKU holds are lifted.
 const cancelledOrders=new Set([19108251467930,19108751769754])
 export function plan(row,variant,restock) {
   const {codigo:sku,tipo,precioSugerido:price,stockActual:qty}=row
-  if(held.has(sku)) return {block:'conciliar tras cancelación'}
+  if(confirmedPrices.has(sku) && (price!==confirmedPrices.get(sku)||!variant||Number(variant.price)!==price||
+      (sku==='MDF-466' && row.unidad!=='PIEZA'))) return {block:'verificar precio confirmado'}
+  if(variant?.product?.status==='ARCHIVED') return {block:'ficha archivada'}
   if(!/^MDF-[A-Z0-9-]+$/.test(sku)||typeof tipo!=='string'||!tipo.trim()||
     !Number.isSafeInteger(qty)||qty<0||!Number.isSafeInteger(price)||price<1||
     (price<10000 && row.unidad!=='PIEZA')) return {block:'datos o precio'}
@@ -39,7 +41,7 @@ export function lines(order){
     throw Error('revisar pedido')
   const items=new Map()
   for(const {sku,quantity} of order.line_items){
-    if(!/^MDF-[A-Z0-9-]+$/.test(sku)||held.has(sku)||!Number.isSafeInteger(quantity)||quantity<1) throw Error('revisar línea')
+    if(!/^MDF-[A-Z0-9-]+$/.test(sku)||!Number.isSafeInteger(quantity)||quantity<1) throw Error('revisar línea')
     const total=(items.get(sku)||0)+quantity
     if(!Number.isSafeInteger(total)) throw Error('revisar total')
     items.set(sku,total)

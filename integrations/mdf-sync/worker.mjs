@@ -37,7 +37,7 @@ async function sync(sku,restock){
   const doc=match.docs[0], row=doc.data()
   const {productVariants,shop:store}=await api(`query($q:String!,$loc:ID!){
     shop{myshopifyDomain currencyCode}
-    productVariants(first:2,query:$q){nodes{id product{id} sku price inventoryPolicy
+    productVariants(first:2,query:$q){nodes{id product{id status} sku price inventoryPolicy
       inventoryItem{id tracked inventoryLevel(locationId:$loc){quantities(names:["available","committed","reserved"]){name quantity}}}}}}`,
     {q:'sku:"'+sku+'"',loc:location})
   if(store.myshopifyDomain!==shop||store.currencyCode!=='CLP') throw Error('Tienda incorrecta')
