@@ -15,7 +15,7 @@ export function plan(row,variant,restock) {
   if(variant.sku!==sku||variant.inventoryPolicy!=='DENY'||!variant.inventoryItem.tracked)
     return {block:'verificar variante'}
   const q=Object.fromEntries((variant.inventoryItem.inventoryLevel?.quantities||[]).map(x=>[x.name,x.quantity]))
-  if(!Number.isInteger(q.available)||q.committed!==0) return {block:'ubicación o reserva'}
+  if(!Number.isInteger(q.available)||q.committed!==0||q.reserved!==0) return {block:'ubicación o reserva'}
   if(!Number.isSafeInteger(Number(variant.price))||Number(variant.price)<=0) return {block:'precio Shopify inválido'}
   if(price>Number(variant.price)*2) return {block:'revisar aumento superior al doble'}
   if(price<Number(variant.price)*0.5) return {block:'rebaja mayor al 50%'}
@@ -40,7 +40,9 @@ export function lines(order){
   const items=new Map()
   for(const {sku,quantity} of order.line_items){
     if(!/^MDF-[A-Z0-9-]+$/.test(sku)||held.has(sku)||!Number.isSafeInteger(quantity)||quantity<1) throw Error('revisar línea')
-    items.set(sku,(items.get(sku)||0)+quantity)
+    const total=(items.get(sku)||0)+quantity
+    if(!Number.isSafeInteger(total)) throw Error('revisar total')
+    items.set(sku,total)
   }
   return items
 }

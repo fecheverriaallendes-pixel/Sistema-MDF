@@ -4,6 +4,7 @@ import {createServer} from 'node:http'
 import {randomUUID} from 'node:crypto'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {shop,location,plan,signed} from './rules.mjs'
+import {verifyPaid} from './verify-paid.mjs'
 import {receive} from './orders.mjs'
 
 const env=process.env
@@ -37,7 +38,7 @@ async function sync(sku,restock){
   const {productVariants,shop:store}=await api(`query($q:String!,$loc:ID!){
     shop{myshopifyDomain currencyCode}
     productVariants(first:2,query:$q){nodes{id product{id} sku price inventoryPolicy
-      inventoryItem{id tracked inventoryLevel(locationId:$loc){quantities(names:["available","committed"]){name quantity}}}}}}`,
+      inventoryItem{id tracked inventoryLevel(locationId:$loc){quantities(names:["available","committed","reserved"]){name quantity}}}}}}`,
     {q:'sku:"'+sku+'"',loc:location})
   if(store.myshopifyDomain!==shop||store.currencyCode!=='CLP') throw Error('Tienda incorrecta')
   if(productVariants.nodes.length>1) return console.warn(sku,'duplicado')
@@ -116,8 +117,8 @@ createServer(async(req,res)=>{
     if(req.headers['x-shopify-shop-domain']!==shop||req.headers['x-shopify-topic']!=='orders/paid'||
       !signed(raw,req.headers['x-shopify-hmac-sha256'],env.CLIENT_SECRET)) return end(401)
     if(!live||env.ORDER_SYNC!=='enabled') return end(503)
-    const order=JSON.parse(raw)
-    if(!Number.isFinite(Date.parse(env.START_AT))||!(Date.parse(order.created_at)>=Date.parse(env.START_AT))) return end(409)
+    const order=await verifyPaid(api,JSON.parse(raw),env.START_AT)
+    if(!order)return end(200)
     console.log(order.id,await receive(db,order))
     end(200)
   }catch{console.error('Pedido pendiente de revisión');end(503)}

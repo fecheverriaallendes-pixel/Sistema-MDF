@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {plan,signed} from './rules.mjs'
 import {receive} from './orders.mjs'
 const sku='MDF-9999',row={codigo:sku,tipo:'Short',precioSugerido:250000,stockActual:0}
-const v={sku,price:'250000',inventoryPolicy:'DENY',inventoryItem:{tracked:true,inventoryLevel:{quantities:[{name:'available',quantity:2},{name:'committed',quantity:0}]}}}
+const v={sku,price:'250000',inventoryPolicy:'DENY',inventoryItem:{tracked:true,inventoryLevel:{quantities:[{name:'available',quantity:2},{name:'committed',quantity:0},{name:'reserved',quantity:0}]}}}
 test('alta en borrador sólo con existencias',()=>{
  assert.deepEqual(plan(row),{})
  assert.deepEqual(plan({...row,stockActual:1}),{draft:true})
@@ -64,4 +64,32 @@ test('cambio de escala en ambos sentidos, precio inválido y disponibilidad cont
  assert.ok(plan({...row,disponible:false,stockActual:1}).block)
  assert.ok(plan({...row,disponible:true},v).block)
  assert.deepEqual(plan({...row,stockActual:1,disponible:true}),{draft:true})
+})
+import {verifyPaid} from './verify-paid.mjs'
+const event={id:5678,financial_status:'paid',line_items:[{sku,quantity:2}]}
+const start='2026-12-18T00:00:00-03:00'
+const check=(patch={},cut=start,domain='gm4n2r-da.myshopify.com')=>verifyPaid(async(_,args)=>({
+ shop:{myshopifyDomain:domain,currencyCode:'CLP'},
+ order:{id:args.id,createdAt:'2026-12-19T16:00:00Z',test:false,cancelledAt:null,edited:false,
+ displayFinancialStatus:'PAID',currencyCode:'CLP',lineItems:{pageInfo:{hasNextPage:false},nodes:[{sku,quantity:2,currentQuantity:2}]},...patch}
+}),event,cut)
+test('pago vigente se verifica contra Shopify',async()=>assert.equal((await check()).id,event.id))
+test('pago tardío cancelado, prueba o previo al corte no se procesa',async()=>{
+ for(const patch of [{cancelledAt:'2026-12-19T16:28:33Z'},{test:true},{createdAt:'2026-12-10T12:00:00Z'}])
+   assert.equal(await check(patch),null)
+})
+test('edición, tienda distinta, faltantes, reembolso o líneas diferentes se detienen',async()=>{
+ for(const patch of [{edited:true},{displayFinancialStatus:'REFUNDED'},{id:'otra'},{currencyCode:'USD'},
+   {lineItems:{pageInfo:{hasNextPage:true},nodes:[]}},
+   {lineItems:{pageInfo:{hasNextPage:false},nodes:[{sku,quantity:1,currentQuantity:1}]}}])
+   await assert.rejects(check(patch))
+ await assert.rejects(check({},start,'otra.myshopify.com'))
+ await assert.rejects(check({},'2026-12-17'))
+})
+test('reserva en bodega o dato de reserva ausente impide modificar la ficha',()=>{
+ const copy=structuredClone(v)
+ copy.inventoryItem.inventoryLevel.quantities[2].quantity=1
+ assert.ok(plan(row,copy).block)
+ copy.inventoryItem.inventoryLevel.quantities.pop()
+ assert.ok(plan(row,copy).block)
 })
