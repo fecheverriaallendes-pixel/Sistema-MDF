@@ -32,7 +32,10 @@ import {
   Moon,
   Smartphone,
   Sparkles,
-  Scissors
+  Scissors,
+  ArrowUp,
+  ArrowDown,
+  X
 } from 'lucide-react';
 import { useStore } from '../store/GlobalContext';
 import { resolveCommissionForSaleEntry } from '../utils/commissionUtils';
@@ -140,6 +143,8 @@ export default function Sueldos() {
 
   const [isAdelantoModalOpen, setIsAdelantoModalOpen] = useState(false);
   const [selectedAdvanceWorkerId, setSelectedAdvanceWorkerId] = useState<string | undefined>();
+  const [searchAdvances, setSearchAdvances] = useState('');
+  const [advancesDateSort, setAdvancesDateSort] = useState<'desc' | 'asc'>('desc');
   const [isDeductionModalOpen, setIsDeductionModalOpen] = useState(false);
   const [selectedDeductionWorkerId, setSelectedDeductionWorkerId] = useState<string | undefined>();
   const [editingDeduction, setEditingDeduction] = useState<SalaryDeduction | null>(null);
@@ -1792,7 +1797,44 @@ export default function Sueldos() {
       {/* ========================================================================= */}
       {/* PESTAÑA 2: ADELANTOS DE SUELDO (ANTICIPOS EN LA SEMANA) */}
       {/* ========================================================================= */}
-      {activeTab === 'adelantos' && (
+      {activeTab === 'adelantos' && (() => {
+        const normalizeText = (val: string) =>
+          (val || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .trim();
+
+        const parseAdvanceDateMs = (fecha?: string) => {
+          if (!fecha) return 0;
+          const isoMatch = fecha.match(/^(\d{4})-(\d{2})-(\d{2})/);
+          if (isoMatch) {
+            return new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3])).getTime();
+          }
+          const dmyMatch = fecha.match(/^(\d{2})[\/-](\d{2})[\/-](\d{4})/);
+          if (dmyMatch) {
+            return new Date(Number(dmyMatch[3]), Number(dmyMatch[2]) - 1, Number(dmyMatch[1])).getTime();
+          }
+          const parsed = Date.parse(fecha);
+          return Number.isNaN(parsed) ? 0 : parsed;
+        };
+
+        const term = normalizeText(searchAdvances);
+        const filteredAdvances = salaryAdvances
+          .filter(advance => !term || normalizeText(advance.workerName).includes(term))
+          .sort((a, b) => {
+            const diff = parseAdvanceDateMs(a.fecha) - parseAdvanceDateMs(b.fecha);
+            if (diff !== 0) {
+              return advancesDateSort === 'asc' ? diff : -diff;
+            }
+            const aCreated = a.createdAt ? Date.parse(a.createdAt) || 0 : 0;
+            const bCreated = b.createdAt ? Date.parse(b.createdAt) || 0 : 0;
+            return advancesDateSort === 'asc' ? aCreated - bCreated : bCreated - aCreated;
+          });
+
+        const totalFilteredAmount = filteredAdvances.reduce((sum, a) => sum + (a.monto || 0), 0);
+
+        return (
         <div className="space-y-6 animate-in fade-in duration-300">
           
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-[28px] border border-slate-200 shadow-sm">
@@ -1814,13 +1856,79 @@ export default function Sueldos() {
             </button>
           </div>
 
+          {/* Buscador por nombre y orden por fecha */}
+          <div className="bg-white p-4 rounded-[24px] border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+            <div className="relative flex-1 md:max-w-md">
+              <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Buscar trabajador por nombre..."
+                value={searchAdvances}
+                onChange={e => setSearchAdvances(e.target.value)}
+                className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 placeholder-slate-400 focus:bg-white focus:border-amber-500 outline-none transition-colors"
+              />
+              {searchAdvances && (
+                <button
+                  type="button"
+                  onClick={() => setSearchAdvances('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded-lg transition-colors"
+                  title="Limpiar búsqueda"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between md:justify-end gap-3">
+              <div className="text-[11px] font-bold text-slate-500 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl">
+                {filteredAdvances.length} {filteredAdvances.length === 1 ? 'adelanto' : 'adelantos'}
+                {filteredAdvances.length > 0 && (
+                  <span className="ml-2 text-red-600 font-black">
+                    · Total: -${totalFilteredAmount.toLocaleString('es-CL')}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAdvancesDateSort(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                  playSound('click');
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all active:scale-95"
+                title="Cambiar orden por fecha"
+              >
+                <Calendar size={14} className="text-amber-400" />
+                <span>Fecha: {advancesDateSort === 'desc' ? 'Más recientes' : 'Más antiguos'}</span>
+                {advancesDateSort === 'desc' ? <ArrowDown size={14} className="text-amber-400" /> : <ArrowUp size={14} className="text-amber-400" />}
+              </button>
+            </div>
+          </div>
+
           {/* Tabla de Adelantos */}
           <div className="bg-white rounded-[28px] border border-slate-200 overflow-hidden shadow-sm">
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-black uppercase text-[10px] tracking-wider">
-                    <th className="py-3.5 px-4 text-left">Fecha</th>
+                    <th className="py-3.5 px-4 text-left">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAdvancesDateSort(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                          playSound('click');
+                        }}
+                        className="inline-flex items-center gap-1.5 hover:text-slate-900 transition-colors uppercase font-black tracking-wider"
+                        title="Ordenar por fecha"
+                      >
+                        <span>Fecha</span>
+                        {advancesDateSort === 'desc' ? (
+                          <ArrowDown size={13} className="text-amber-600" />
+                        ) : (
+                          <ArrowUp size={13} className="text-amber-600" />
+                        )}
+                      </button>
+                    </th>
                     <th className="py-3.5 px-4 text-left">Trabajador</th>
                     <th className="py-3.5 px-4 text-left">Motivo / Detalle</th>
                     <th className="py-3.5 px-4 text-left">Método</th>
@@ -1830,7 +1938,7 @@ export default function Sueldos() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {salaryAdvances.map(advance => (
+                  {filteredAdvances.map(advance => (
                     <tr key={advance.id} className="hover:bg-slate-50/80">
                       <td className="py-3.5 px-4 font-mono font-bold text-slate-700">{advance.fecha}</td>
                       <td className="py-3.5 px-4 font-black text-slate-900 uppercase">{advance.workerName}</td>
@@ -1867,15 +1975,29 @@ export default function Sueldos() {
               </table>
             </div>
 
-            {salaryAdvances.length === 0 && (
-              <div className="py-16 text-center text-slate-400 italic">
-                No hay adelantos registrados actualmente.
+            {filteredAdvances.length === 0 && (
+              <div className="py-16 text-center text-slate-400 italic space-y-3">
+                <p>
+                  {searchAdvances.trim()
+                    ? `No se encontraron adelantos para "${searchAdvances.trim()}".`
+                    : 'No hay adelantos registrados actualmente.'}
+                </p>
+                {searchAdvances.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchAdvances('')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold not-italic transition-colors"
+                  >
+                    <X size={13} /> Limpiar búsqueda
+                  </button>
+                )}
               </div>
             )}
           </div>
 
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* PESTAÑA 3: PRÉSTAMOS A TRABAJADORES (EN CUOTAS) */}
