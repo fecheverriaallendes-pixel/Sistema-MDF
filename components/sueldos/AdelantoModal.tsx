@@ -123,8 +123,8 @@ export default function AdelantoModal({
               <input
                 required
                 type="number"
-                min="1000"
-                step="500"
+                min="1"
+                step="1"
                 placeholder="50000"
                 value={monto}
                 onChange={e => setMonto(e.target.value)}

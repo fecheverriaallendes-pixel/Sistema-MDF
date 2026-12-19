@@ -140,8 +140,8 @@ export default function PrestamoModal({
               <input
                 required
                 type="number"
-                min="5000"
-                step="1000"
+                min="1"
+                step="1"
                 placeholder="200000"
                 value={montoTotal}
                 onChange={e => handleMontoChange(e.target.value)}
@@ -179,8 +179,8 @@ export default function PrestamoModal({
                 <input
                   required
                   type="number"
-                  min="1000"
-                  step="500"
+                  min="1"
+                  step="1"
                   value={montoCuotaSemanal}
                   onChange={e => setMontoCuotaSemanal(e.target.value)}
                   className="w-full pl-8 pr-3 py-3 bg-slate-50 border border-slate-200 rounded-2xl font-black text-slate-900 focus:bg-white focus:border-blue-500 outline-none text-sm"

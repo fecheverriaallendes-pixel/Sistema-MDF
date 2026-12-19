@@ -298,7 +298,7 @@ export default function TikTokLiveModal({
               <input
                 type="number"
                 min="0"
-                step="1000"
+                step="1"
                 value={valorNoche}
                 onChange={e => setValorNoche(e.target.value)}
                 required

@@ -145,16 +145,45 @@ export default function Sueldos() {
   const [selectedAdvanceWorkerId, setSelectedAdvanceWorkerId] = useState<string | undefined>();
   const [searchAdvances, setSearchAdvances] = useState('');
   const [advancesDateSort, setAdvancesDateSort] = useState<'desc' | 'asc'>('desc');
+  const [searchLoans, setSearchLoans] = useState('');
+  const [loansDateSort, setLoansDateSort] = useState<'desc' | 'asc'>('desc');
   const [isDeductionModalOpen, setIsDeductionModalOpen] = useState(false);
   const [selectedDeductionWorkerId, setSelectedDeductionWorkerId] = useState<string | undefined>();
   const [editingDeduction, setEditingDeduction] = useState<SalaryDeduction | null>(null);
   const [searchDeductions, setSearchDeductions] = useState('');
   const [selectedWorkerDeductionFilter, setSelectedWorkerDeductionFilter] = useState('ALL');
+  const [deductionsDateSort, setDeductionsDateSort] = useState<'desc' | 'asc'>('desc');
   const [isPrestamoModalOpen, setIsPrestamoModalOpen] = useState(false);
   const [isExtraModalOpen, setIsExtraModalOpen] = useState(false);
+  const [searchExtras, setSearchExtras] = useState('');
+  const [extrasDateSort, setExtrasDateSort] = useState<'desc' | 'asc'>('desc');
   const [isTikTokModalOpen, setIsTikTokModalOpen] = useState(false);
+  const [searchTikTok, setSearchTikTok] = useState('');
+  const [tiktokDateSort, setTiktokDateSort] = useState<'desc' | 'asc'>('desc');
   const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
   const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
+  const [searchPersonal, setSearchPersonal] = useState('');
+
+  const normalizeSearchText = (val?: string) =>
+    (val || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+
+  const parseDateToMs = (fecha?: string) => {
+    if (!fecha) return 0;
+    const isoMatch = fecha.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (isoMatch) {
+      return new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3])).getTime();
+    }
+    const dmyMatch = fecha.match(/^(\d{2})[\/-](\d{2})[\/-](\d{4})/);
+    if (dmyMatch) {
+      return new Date(Number(dmyMatch[3]), Number(dmyMatch[2]) - 1, Number(dmyMatch[1])).getTime();
+    }
+    const parsed = Date.parse(fecha);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  };
 
   const [quickExtraTargetWorker, setQuickExtraTargetWorker] = useState<string | undefined>(undefined);
   const [quickTikTokTargetWorker, setQuickTikTokTargetWorker] = useState<string | undefined>(undefined);
@@ -1642,8 +1671,27 @@ export default function Sueldos() {
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-500">Filtrar:</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Buscar trabajador..."
+                    value={searchWorker}
+                    onChange={e => setSearchWorker(e.target.value)}
+                    className="pl-8 pr-7 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 placeholder-slate-400 focus:bg-white focus:border-indigo-500 outline-none w-48"
+                  />
+                  {searchWorker && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchWorker('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                      title="Limpiar búsqueda"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
                 <select
                   value={roleFilter}
                   onChange={e => setRoleFilter(e.target.value)}
@@ -2002,7 +2050,27 @@ export default function Sueldos() {
       {/* ========================================================================= */}
       {/* PESTAÑA 3: PRÉSTAMOS A TRABAJADORES (EN CUOTAS) */}
       {/* ========================================================================= */}
-      {activeTab === 'prestamos' && (
+      {activeTab === 'prestamos' && (() => {
+        const term = normalizeSearchText(searchLoans);
+        const filteredLoans = employeeLoans
+          .filter(loan =>
+            !term ||
+            normalizeSearchText(loan.workerName).includes(term) ||
+            normalizeSearchText(loan.motivo).includes(term)
+          )
+          .sort((a, b) => {
+            const diff = parseDateToMs(a.fechaOtorgamiento) - parseDateToMs(b.fechaOtorgamiento);
+            if (diff !== 0) {
+              return loansDateSort === 'asc' ? diff : -diff;
+            }
+            const aCreated = a.createdAt ? Date.parse(a.createdAt) || 0 : 0;
+            const bCreated = b.createdAt ? Date.parse(b.createdAt) || 0 : 0;
+            return loansDateSort === 'asc' ? aCreated - bCreated : bCreated - aCreated;
+          });
+
+        const totalSaldoPendiente = filteredLoans.reduce((sum, l) => sum + (Number(l.saldoPendiente) || 0), 0);
+
+        return (
         <div className="space-y-6 animate-in fade-in duration-300">
           
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-[28px] border border-slate-200 shadow-sm">
@@ -2024,9 +2092,58 @@ export default function Sueldos() {
             </button>
           </div>
 
+          {/* Buscador por nombre y orden por fecha */}
+          <div className="bg-white p-4 rounded-[24px] border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+            <div className="relative flex-1 md:max-w-md">
+              <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Buscar trabajador por nombre..."
+                value={searchLoans}
+                onChange={e => setSearchLoans(e.target.value)}
+                className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 placeholder-slate-400 focus:bg-white focus:border-blue-500 outline-none transition-colors"
+              />
+              {searchLoans && (
+                <button
+                  type="button"
+                  onClick={() => setSearchLoans('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded-lg transition-colors"
+                  title="Limpiar búsqueda"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between md:justify-end gap-3">
+              <div className="text-[11px] font-bold text-slate-500 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl">
+                {filteredLoans.length} {filteredLoans.length === 1 ? 'préstamo' : 'préstamos'}
+                {filteredLoans.length > 0 && (
+                  <span className="ml-2 text-red-600 font-black">
+                    · Saldo: ${totalSaldoPendiente.toLocaleString('es-CL')}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setLoansDateSort(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                  playSound('click');
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all active:scale-95"
+                title="Cambiar orden por fecha"
+              >
+                <Calendar size={14} className="text-blue-400" />
+                <span>Fecha: {loansDateSort === 'desc' ? 'Más recientes' : 'Más antiguos'}</span>
+                {loansDateSort === 'desc' ? <ArrowDown size={14} className="text-blue-400" /> : <ArrowUp size={14} className="text-blue-400" />}
+              </button>
+            </div>
+          </div>
+
           {/* Cards de Préstamos */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {employeeLoans.map(loan => {
+            {filteredLoans.map(loan => {
               const porcentajePagado = loan.montoTotal > 0 ? Math.round(((loan.montoTotal - loan.saldoPendiente) / loan.montoTotal) * 100) : 100;
               const isPagado = loan.estado === 'PAGADO' || loan.saldoPendiente <= 0;
 
@@ -2098,15 +2215,29 @@ export default function Sueldos() {
               );
             })}
 
-            {employeeLoans.length === 0 && (
-              <div className="col-span-full py-16 text-center text-slate-400 italic bg-white rounded-[28px] border border-slate-200">
-                No hay préstamos registrados actualmente.
+            {filteredLoans.length === 0 && (
+              <div className="col-span-full py-16 text-center text-slate-400 italic bg-white rounded-[28px] border border-slate-200 space-y-3">
+                <p>
+                  {searchLoans.trim()
+                    ? `No se encontraron préstamos para "${searchLoans.trim()}".`
+                    : 'No hay préstamos registrados actualmente.'}
+                </p>
+                {searchLoans.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchLoans('')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold not-italic transition-colors"
+                  >
+                    <X size={13} /> Limpiar búsqueda
+                  </button>
+                )}
               </div>
             )}
           </div>
 
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* PESTAÑA: DESCUENTOS MANUALES (Merma, Ropa, Multas, Ajustes) */}
@@ -2192,45 +2323,81 @@ export default function Sueldos() {
           </div>
 
           {/* Filtros y Búsqueda */}
-          <div className="bg-white p-4 rounded-[24px] border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
-            <div className="relative w-full md:w-96">
+          <div className="bg-white p-4 rounded-[24px] border border-slate-200 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
+            <div className="relative flex-1 lg:max-w-md">
               <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 placeholder="Buscar por colaborador, motivo u observación..."
                 value={searchDeductions}
                 onChange={e => setSearchDeductions(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 placeholder-slate-400 focus:bg-white focus:border-rose-500 outline-none"
+                className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 placeholder-slate-400 focus:bg-white focus:border-rose-500 outline-none"
               />
+              {searchDeductions && (
+                <button
+                  type="button"
+                  onClick={() => setSearchDeductions('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded-lg transition-colors"
+                  title="Limpiar búsqueda"
+                >
+                  <X size={14} />
+                </button>
+              )}
             </div>
 
-            <div className="flex items-center gap-3 w-full md:w-auto">
-              <Filter size={16} className="text-slate-400 shrink-0" />
-              <select
-                value={selectedWorkerDeductionFilter}
-                onChange={e => setSelectedWorkerDeductionFilter(e.target.value)}
-                className="w-full md:w-auto px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:bg-white focus:border-rose-500 outline-none cursor-pointer"
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2 flex-1 sm:flex-initial">
+                <Filter size={16} className="text-slate-400 shrink-0" />
+                <select
+                  value={selectedWorkerDeductionFilter}
+                  onChange={e => setSelectedWorkerDeductionFilter(e.target.value)}
+                  className="w-full sm:w-auto px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:bg-white focus:border-rose-500 outline-none cursor-pointer"
+                >
+                  <option value="ALL">Todos los colaboradores</option>
+                  {staff.map(s => (
+                    <option key={s.id} value={s.id}>{s.nombre} ({s.rol})</option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDeductionsDateSort(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                  playSound('click');
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all active:scale-95"
+                title="Cambiar orden por fecha"
               >
-                <option value="ALL">Todos los colaboradores</option>
-                {staff.map(s => (
-                  <option key={s.id} value={s.id}>{s.nombre} ({s.rol})</option>
-                ))}
-              </select>
+                <Calendar size={14} className="text-rose-400" />
+                <span>Fecha: {deductionsDateSort === 'desc' ? 'Más recientes' : 'Más antiguos'}</span>
+                {deductionsDateSort === 'desc' ? <ArrowDown size={14} className="text-rose-400" /> : <ArrowUp size={14} className="text-rose-400" />}
+              </button>
             </div>
           </div>
 
           {/* Tabla de Descuentos */}
           {(() => {
-            const filteredDeductions = weeklySalaryDeductions.filter(d => {
-              const matchWorker = selectedWorkerDeductionFilter === 'ALL' || d.workerId === selectedWorkerDeductionFilter;
-              const term = searchDeductions.toLowerCase().trim();
-              const matchTerm = !term || 
-                d.workerName.toLowerCase().includes(term) ||
-                d.motivo.toLowerCase().includes(term) ||
-                (d.observacion && d.observacion.toLowerCase().includes(term)) ||
-                (d.comprobante && d.comprobante.toLowerCase().includes(term));
-              return matchWorker && matchTerm;
-            });
+            const filteredDeductions = weeklySalaryDeductions
+              .filter(d => {
+                const matchWorker = selectedWorkerDeductionFilter === 'ALL' || d.workerId === selectedWorkerDeductionFilter;
+                const term = normalizeSearchText(searchDeductions);
+                const matchTerm = !term ||
+                  normalizeSearchText(d.workerName).includes(term) ||
+                  normalizeSearchText(d.motivo).includes(term) ||
+                  normalizeSearchText(d.observacion).includes(term) ||
+                  normalizeSearchText(d.comprobante).includes(term);
+                return matchWorker && matchTerm;
+              })
+              .sort((a, b) => {
+                const diff = parseDateToMs(a.fecha) - parseDateToMs(b.fecha);
+                if (diff !== 0) {
+                  return deductionsDateSort === 'asc' ? diff : -diff;
+                }
+                const aCreated = a.createdAt ? Date.parse(a.createdAt) || 0 : 0;
+                const bCreated = b.createdAt ? Date.parse(b.createdAt) || 0 : 0;
+                return deductionsDateSort === 'asc' ? aCreated - bCreated : bCreated - aCreated;
+              });
 
             if (filteredDeductions.length === 0) {
               return (
@@ -2260,7 +2427,24 @@ export default function Sueldos() {
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-black uppercase text-[10px] tracking-wider text-left">
-                        <th className="py-3 px-4">Fecha</th>
+                        <th className="py-3 px-4">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeductionsDateSort(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                              playSound('click');
+                            }}
+                            className="inline-flex items-center gap-1.5 hover:text-slate-900 transition-colors uppercase font-black tracking-wider"
+                            title="Ordenar por fecha"
+                          >
+                            <span>Fecha</span>
+                            {deductionsDateSort === 'desc' ? (
+                              <ArrowDown size={13} className="text-rose-600" />
+                            ) : (
+                              <ArrowUp size={13} className="text-rose-600" />
+                            )}
+                          </button>
+                        </th>
                         <th className="py-3 px-4">Colaborador</th>
                         <th className="py-3 px-4">Motivo / Categoría</th>
                         <th className="py-3 px-4">Detalle / Observación</th>
@@ -2374,7 +2558,28 @@ export default function Sueldos() {
       {/* ========================================================================= */}
       {/* PESTAÑA 4: CARGAS, DESCARGAS & PAGOS EXTRAS */}
       {/* ========================================================================= */}
-      {activeTab === 'extras' && (
+      {activeTab === 'extras' && (() => {
+        const term = normalizeSearchText(searchExtras);
+        const filteredExtras = workExtras
+          .filter(extra =>
+            !term ||
+            normalizeSearchText(extra.workerName).includes(term) ||
+            normalizeSearchText(extra.tipo).includes(term) ||
+            normalizeSearchText(extra.descripcion).includes(term)
+          )
+          .sort((a, b) => {
+            const diff = parseDateToMs(a.fecha) - parseDateToMs(b.fecha);
+            if (diff !== 0) {
+              return extrasDateSort === 'asc' ? diff : -diff;
+            }
+            const aCreated = a.createdAt ? Date.parse(a.createdAt) || 0 : 0;
+            const bCreated = b.createdAt ? Date.parse(b.createdAt) || 0 : 0;
+            return extrasDateSort === 'asc' ? aCreated - bCreated : bCreated - aCreated;
+          });
+
+        const totalFilteredExtras = filteredExtras.reduce((sum, e) => sum + (Number(e.total) || 0), 0);
+
+        return (
         <div className="space-y-6 animate-in fade-in duration-300">
           
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-[28px] border border-slate-200 shadow-sm">
@@ -2393,13 +2598,79 @@ export default function Sueldos() {
             </button>
           </div>
 
+          {/* Buscador por nombre y orden por fecha */}
+          <div className="bg-white p-4 rounded-[24px] border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+            <div className="relative flex-1 md:max-w-md">
+              <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Buscar por trabajador, tipo o detalle..."
+                value={searchExtras}
+                onChange={e => setSearchExtras(e.target.value)}
+                className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 placeholder-slate-400 focus:bg-white focus:border-emerald-500 outline-none transition-colors"
+              />
+              {searchExtras && (
+                <button
+                  type="button"
+                  onClick={() => setSearchExtras('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded-lg transition-colors"
+                  title="Limpiar búsqueda"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between md:justify-end gap-3">
+              <div className="text-[11px] font-bold text-slate-500 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl">
+                {filteredExtras.length} {filteredExtras.length === 1 ? 'registro' : 'registros'}
+                {filteredExtras.length > 0 && (
+                  <span className="ml-2 text-emerald-600 font-black">
+                    · Total: +${totalFilteredExtras.toLocaleString('es-CL')}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setExtrasDateSort(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                  playSound('click');
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all active:scale-95"
+                title="Cambiar orden por fecha"
+              >
+                <Calendar size={14} className="text-emerald-400" />
+                <span>Fecha: {extrasDateSort === 'desc' ? 'Más recientes' : 'Más antiguos'}</span>
+                {extrasDateSort === 'desc' ? <ArrowDown size={14} className="text-emerald-400" /> : <ArrowUp size={14} className="text-emerald-400" />}
+              </button>
+            </div>
+          </div>
+
           {/* Tabla de Extras */}
           <div className="bg-white rounded-[28px] border border-slate-200 overflow-hidden shadow-sm">
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-black uppercase text-[10px] tracking-wider">
-                    <th className="py-3.5 px-4 text-left">Fecha</th>
+                    <th className="py-3.5 px-4 text-left">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExtrasDateSort(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                          playSound('click');
+                        }}
+                        className="inline-flex items-center gap-1.5 hover:text-slate-900 transition-colors uppercase font-black tracking-wider"
+                        title="Ordenar por fecha"
+                      >
+                        <span>Fecha</span>
+                        {extrasDateSort === 'desc' ? (
+                          <ArrowDown size={13} className="text-emerald-600" />
+                        ) : (
+                          <ArrowUp size={13} className="text-emerald-600" />
+                        )}
+                      </button>
+                    </th>
                     <th className="py-3.5 px-4 text-left">Trabajador</th>
                     <th className="py-3.5 px-4 text-left">Tipo de Trabajo</th>
                     <th className="py-3.5 px-4 text-left">Detalle / Camión</th>
@@ -2410,7 +2681,7 @@ export default function Sueldos() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {workExtras.map(extra => (
+                  {filteredExtras.map(extra => (
                     <tr key={extra.id} className="hover:bg-slate-50/80">
                       <td className="py-3.5 px-4 font-mono font-bold text-slate-700">{extra.fecha}</td>
                       <td className="py-3.5 px-4 font-black text-slate-900 uppercase">{extra.workerName}</td>
@@ -2444,20 +2715,55 @@ export default function Sueldos() {
               </table>
             </div>
 
-            {workExtras.length === 0 && (
-              <div className="py-16 text-center text-slate-400 italic">
-                No hay trabajos extras registrados actualmente.
+            {filteredExtras.length === 0 && (
+              <div className="py-16 text-center text-slate-400 italic space-y-3">
+                <p>
+                  {searchExtras.trim()
+                    ? `No se encontraron registros para "${searchExtras.trim()}".`
+                    : 'No hay trabajos extras registrados actualmente.'}
+                </p>
+                {searchExtras.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchExtras('')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold not-italic transition-colors"
+                  >
+                    <X size={13} /> Limpiar búsqueda
+                  </button>
+                )}
               </div>
             )}
           </div>
 
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* PESTAÑA 5: TRANSMISIONES / LIVES DE TIKTOK ($15.000 / NOCHE) */}
       {/* ========================================================================= */}
-      {activeTab === 'tiktok' && (
+      {activeTab === 'tiktok' && (() => {
+        const term = normalizeSearchText(searchTikTok);
+        const filteredTikTokLives = tiktokLives
+          .filter((live: TikTokLiveRecord) =>
+            !term ||
+            normalizeSearchText(live.workerName).includes(term) ||
+            normalizeSearchText(live.tema).includes(term) ||
+            normalizeSearchText(live.observacion).includes(term)
+          )
+          .sort((a: TikTokLiveRecord, b: TikTokLiveRecord) => {
+            const diff = parseDateToMs(a.fecha) - parseDateToMs(b.fecha);
+            if (diff !== 0) {
+              return tiktokDateSort === 'asc' ? diff : -diff;
+            }
+            const aCreated = a.createdAt ? Date.parse(a.createdAt) || 0 : 0;
+            const bCreated = b.createdAt ? Date.parse(b.createdAt) || 0 : 0;
+            return tiktokDateSort === 'asc' ? aCreated - bCreated : bCreated - aCreated;
+          });
+
+        const totalFilteredTikTok = filteredTikTokLives.reduce((sum: number, l: TikTokLiveRecord) => sum + (Number(l.total) || 0), 0);
+
+        return (
         <div className="space-y-6 animate-in fade-in duration-300">
           
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-[28px] border border-slate-200 shadow-sm">
@@ -2525,13 +2831,79 @@ export default function Sueldos() {
             </div>
           </div>
 
+          {/* Buscador por nombre y orden por fecha */}
+          <div className="bg-white p-4 rounded-[24px] border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+            <div className="relative flex-1 md:max-w-md">
+              <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Buscar trabajador por nombre o tema..."
+                value={searchTikTok}
+                onChange={e => setSearchTikTok(e.target.value)}
+                className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 placeholder-slate-400 focus:bg-white focus:border-rose-500 outline-none transition-colors"
+              />
+              {searchTikTok && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTikTok('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded-lg transition-colors"
+                  title="Limpiar búsqueda"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between md:justify-end gap-3">
+              <div className="text-[11px] font-bold text-slate-500 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl">
+                {filteredTikTokLives.length} {filteredTikTokLives.length === 1 ? 'registro' : 'registros'}
+                {filteredTikTokLives.length > 0 && (
+                  <span className="ml-2 text-rose-600 font-black">
+                    · Total: +${totalFilteredTikTok.toLocaleString('es-CL')}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setTiktokDateSort(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                  playSound('click');
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all active:scale-95"
+                title="Cambiar orden por fecha"
+              >
+                <Calendar size={14} className="text-rose-400" />
+                <span>Fecha: {tiktokDateSort === 'desc' ? 'Más recientes' : 'Más antiguos'}</span>
+                {tiktokDateSort === 'desc' ? <ArrowDown size={14} className="text-rose-400" /> : <ArrowUp size={14} className="text-rose-400" />}
+              </button>
+            </div>
+          </div>
+
           {/* Tabla de Lives TikTok */}
           <div className="bg-white rounded-[28px] border border-slate-200 overflow-hidden shadow-sm">
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-black uppercase text-[10px] tracking-wider">
-                    <th className="py-3.5 px-4 text-left">Fecha</th>
+                    <th className="py-3.5 px-4 text-left">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTiktokDateSort(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                          playSound('click');
+                        }}
+                        className="inline-flex items-center gap-1.5 hover:text-slate-900 transition-colors uppercase font-black tracking-wider"
+                        title="Ordenar por fecha"
+                      >
+                        <span>Fecha</span>
+                        {tiktokDateSort === 'desc' ? (
+                          <ArrowDown size={13} className="text-rose-600" />
+                        ) : (
+                          <ArrowUp size={13} className="text-rose-600" />
+                        )}
+                      </button>
+                    </th>
                     <th className="py-3.5 px-4 text-left">Trabajador</th>
                     <th className="py-3.5 px-4 text-left">Tema / Detalle del Live</th>
                     <th className="py-3.5 px-4 text-center">Noches</th>
@@ -2542,7 +2914,7 @@ export default function Sueldos() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {tiktokLives.map((live: TikTokLiveRecord) => (
+                  {filteredTikTokLives.map((live: TikTokLiveRecord) => (
                     <tr key={live.id} className="hover:bg-slate-50/80">
                       <td className="py-3.5 px-4 font-mono font-bold text-slate-700">{live.fecha}</td>
                       <td className="py-3.5 px-4 font-black text-slate-900 uppercase">{live.workerName}</td>
@@ -2577,20 +2949,43 @@ export default function Sueldos() {
               </table>
             </div>
 
-            {tiktokLives.length === 0 && (
-              <div className="py-16 text-center text-slate-400 italic">
-                No hay transmisiones de TikTok Live registradas actualmente.
+            {filteredTikTokLives.length === 0 && (
+              <div className="py-16 text-center text-slate-400 italic space-y-3">
+                <p>
+                  {searchTikTok.trim()
+                    ? `No se encontraron transmisiones para "${searchTikTok.trim()}".`
+                    : 'No hay transmisiones de TikTok Live registradas actualmente.'}
+                </p>
+                {searchTikTok.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTikTok('')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold not-italic transition-colors"
+                  >
+                    <X size={13} /> Limpiar búsqueda
+                  </button>
+                )}
               </div>
             )}
           </div>
 
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* PESTAÑA 6: FICHA DE PERSONAL & SUELDOS */}
       {/* ========================================================================= */}
-      {activeTab === 'personal' && (
+      {activeTab === 'personal' && (() => {
+        const term = normalizeSearchText(searchPersonal);
+        const filteredPersonal = laboralStaff.filter(member =>
+          !term ||
+          normalizeSearchText(member.nombre).includes(term) ||
+          normalizeSearchText(member.rol).includes(term) ||
+          normalizeSearchText(member.rut).includes(term)
+        );
+
+        return (
         <div className="space-y-6 animate-in fade-in duration-300">
           
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-[28px] border border-slate-200 shadow-sm">
@@ -2619,9 +3014,37 @@ export default function Sueldos() {
             )}
           </div>
 
+          {/* Buscador de Personal */}
+          <div className="bg-white p-4 rounded-[24px] border border-slate-200 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+            <div className="relative flex-1 sm:max-w-md">
+              <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Buscar trabajador por nombre, cargo o RUT..."
+                value={searchPersonal}
+                onChange={e => setSearchPersonal(e.target.value)}
+                className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 placeholder-slate-400 focus:bg-white focus:border-purple-500 outline-none transition-colors"
+              />
+              {searchPersonal && (
+                <button
+                  type="button"
+                  onClick={() => setSearchPersonal('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded-lg transition-colors"
+                  title="Limpiar búsqueda"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            <div className="text-[11px] font-bold text-slate-500 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl self-start sm:self-auto">
+              Mostrando {filteredPersonal.length} de {laboralStaff.length} trabajadores
+            </div>
+          </div>
+
           {/* Grid de Fichas de Trabajadores */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {laboralStaff.map(member => (
+            {filteredPersonal.map(member => (
               <div
                 key={member.id}
                 className="bg-white rounded-[28px] border border-slate-200 p-6 space-y-4 shadow-sm hover:border-emerald-300 transition-all group"
@@ -2715,10 +3138,24 @@ export default function Sueldos() {
                 </div>
               </div>
             ))}
+
+            {filteredPersonal.length === 0 && (
+              <div className="col-span-full py-16 text-center text-slate-400 italic bg-white rounded-[28px] border border-slate-200 space-y-3">
+                <p>No se encontraron trabajadores para &ldquo;{searchPersonal.trim()}&rdquo;.</p>
+                <button
+                  type="button"
+                  onClick={() => setSearchPersonal('')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold not-italic transition-colors"
+                >
+                  <X size={13} /> Limpiar búsqueda
+                </button>
+              </div>
+            )}
           </div>
 
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* MODALES DEL SISTEMA DE REMUNERACIONES */}

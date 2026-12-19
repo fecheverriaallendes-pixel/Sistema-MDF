@@ -247,8 +247,8 @@ export default function TrabajoExtraModal({
                 <input
                   required
                   type="number"
-                  min="500"
-                  step="500"
+                  min="1"
+                  step="1"
                   value={valorUnitario}
                   onChange={e => setValorUnitario(e.target.value)}
                   className="w-full pl-8 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl font-black text-slate-900 focus:bg-white focus:border-emerald-500 outline-none text-base"
