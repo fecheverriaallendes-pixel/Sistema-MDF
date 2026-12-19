@@ -59,3 +59,16 @@ export function preview(rows,variants){
  }
  return {totals,issues}
 }
+
+export function detail(rows,variants,issues){
+ const number=x=>Number.isSafeInteger(x)?x:'-'
+ return issues.map(([code,label])=>{
+   const m=rows.filter(r=>r.codigo===code),s=variants.filter(v=>v.sku===code)
+   if(m.length>1||s.length>1)return [code,label]
+   const row=m[0],v=s[0],available=v?.inventoryItem?.inventoryLevel?.quantities?.find(q=>q.name==='available')?.quantity
+   const flag=row?.disponible===true?'sí':row?.disponible===false?'no':'-'
+   const risk=v?.product?.status==='ACTIVE' && available>0 && row?.stockActual===0
+   return [code,label,'| MDF',number(row?.stockActual),'| Disponible',flag,'| Web',number(available),
+     ['ACTIVE','DRAFT','ARCHIVED'].includes(v?.product?.status)?v.product.status:'-',risk?'REVISAR SOBREVENTA':'']
+ })
+}

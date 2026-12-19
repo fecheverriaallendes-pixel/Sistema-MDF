@@ -125,3 +125,11 @@ test('los pedidos cancelados se excluyen por ID y los SKU aceptan ventas nuevas 
  }
 })
 test('ficha archivada no se actualiza',()=>assert.ok(plan(row,{...v,product:{status:'ARCHIVED'}}).block))
+import {detail} from './preview.mjs'
+test('detalle de posibles sobreventas sin exponer datos libres',()=>{
+ const rows=[{...row,disponible:true,tipo:'privado'}],vars=[{...v,product:{status:'ACTIVE'}}]
+ const out=detail(rows,vars,preview(rows,vars).issues)
+ assert.deepEqual(out,[[sku,'disponibilidad contradictoria','| MDF',0,'| Disponible','sí','| Web',2,'ACTIVE','REVISAR SOBREVENTA']])
+ assert.deepEqual(detail([row,row],vars,[[sku,'Código duplicado']]),[[sku,'Código duplicado']])
+ assert.equal(detail([],vars,[[sku,'Solo Shopify']])[0][3],'-')
+})

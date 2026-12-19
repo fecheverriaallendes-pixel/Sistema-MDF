@@ -126,13 +126,26 @@ export function preview(rows,variants){
  }
  return {totals,issues}
 }
+
+export function detail(rows,variants,issues){
+ const number=x=>Number.isSafeInteger(x)?x:'-'
+ return issues.map(([code,label])=>{
+   const m=rows.filter(r=>r.codigo===code),s=variants.filter(v=>v.sku===code)
+   if(m.length>1||s.length>1)return [code,label]
+   const row=m[0],v=s[0],available=v?.inventoryItem?.inventoryLevel?.quantities?.find(q=>q.name==='available')?.quantity
+   const flag=row?.disponible===true?'sí':row?.disponible===false?'no':'-'
+   const risk=v?.product?.status==='ACTIVE' && available>0 && row?.stockActual===0
+   return [code,label,'| MDF',number(row?.stockActual),'| Disponible',flag,'| Web',number(available),
+     ['ACTIVE','DRAFT','ARCHIVED'].includes(v?.product?.status)?v.product.status:'-',risk?'REVISAR SOBREVENTA':'']
+ })
+}
 END_JS
 cat > check-live.mjs <<'END_JS'
 import {initializeApp,deleteApp} from 'firebase-admin/app'
 import {getFirestore} from 'firebase-admin/firestore'
 import {readFileSync} from 'node:fs'
 import {shop} from './rules.mjs'
-import {preview,readShop,catalogQuery,identityQuery,ordersQuery} from './preview.mjs'
+import {detail,preview,readShop,catalogQuery,identityQuery,ordersQuery} from './preview.mjs'
 let stage='configuración',app
 try{
  if(process.env.FIRESTORE_EMULATOR_HOST||process.env.GOOGLE_CLOUD_PROJECT!=='cuaderno-mdf')throw Error()
@@ -160,8 +173,8 @@ try{
  app=initializeApp({projectId:'cuaderno-mdf'})
  const snap=await getFirestore(app,'(default)').collection('stock').select('codigo','tipo','precioSugerido','stockActual','disponible','unidad').get()
  stage='comparación'
- const result=preview(snap.docs.map(d=>d.data()),variants)
- for(const [code,label] of result.issues)console.log(code,label)
+ const rows=snap.docs.map(d=>d.data()),result=preview(rows,variants)
+ for(const line of detail(rows,variants,result.issues))console.log(...line)
  console.log('MDF Sync | Bodega 27 | Lectura de pedidos OK | Shopify',variants.length,'| MDF',snap.size)
  console.table(result.totals)
  console.log('Prueba completada. Sin escrituras en Shopify ni MDF.')

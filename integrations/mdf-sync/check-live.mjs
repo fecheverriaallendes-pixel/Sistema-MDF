@@ -2,7 +2,7 @@ import {initializeApp,deleteApp} from 'firebase-admin/app'
 import {getFirestore} from 'firebase-admin/firestore'
 import {readFileSync} from 'node:fs'
 import {shop} from './rules.mjs'
-import {preview,readShop,catalogQuery,identityQuery,ordersQuery} from './preview.mjs'
+import {detail,preview,readShop,catalogQuery,identityQuery,ordersQuery} from './preview.mjs'
 let stage='configuración',app
 try{
  if(process.env.FIRESTORE_EMULATOR_HOST||process.env.GOOGLE_CLOUD_PROJECT!=='cuaderno-mdf')throw Error()
@@ -30,8 +30,8 @@ try{
  app=initializeApp({projectId:'cuaderno-mdf'})
  const snap=await getFirestore(app,'(default)').collection('stock').select('codigo','tipo','precioSugerido','stockActual','disponible','unidad').get()
  stage='comparación'
- const result=preview(snap.docs.map(d=>d.data()),variants)
- for(const [code,label] of result.issues)console.log(code,label)
+ const rows=snap.docs.map(d=>d.data()),result=preview(rows,variants)
+ for(const line of detail(rows,variants,result.issues))console.log(...line)
  console.log('MDF Sync | Bodega 27 | Lectura de pedidos OK | Shopify',variants.length,'| MDF',snap.size)
  console.table(result.totals)
  console.log('Prueba completada. Sin escrituras en Shopify ni MDF.')
