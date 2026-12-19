@@ -1,3 +1,4 @@
+import { afterSale } from './stockSale.mjs';
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useRef } from 'react';
 import { Sale, StockItem, SaleStatus, SaleType, StaffMember, StaffRole, Purchase, PurchaseType, Abono, DispatchType, DispatchStatus, CommissionAdjustment, Customer, Coupon, Cheque, ProductionRecord, CommissionType, COMMISSION_VALUES, StockHistoryEvent, Incident, IncidentStatus, IncidentPriority, IncidentHistoryEvent, IncidentComment, IncidentAttachment, UsaPurchase, UsaAbono, UsaContainerStatus, SalaryAdvance, SalaryDeduction, EmployeeLoan, LoanPayment, WorkExtra, ExtraWorkType, WeeklyPayrollRecord, SaleReturn, WeeklyAttendance, DayAttendance, TikTokLiveRecord, ValeEntrada, ValeEntradaItem, LabelPrintLog, LabelPrintProduct, DeletedSaleRecord, OperationalExpense, OperationalExpenseAbono } from '../types';
 import { normalizeDateToISO } from '../utils/salesBackup';
@@ -1577,14 +1578,13 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
           : 0;
 
         // Leer documentos de stock antes de escribir (requisito de transacciones en Firestore)
-        const existingStockRefs: Array<{ ref: ReturnType<typeof doc>; qty: number }> = [];
+        const existingStockRefs: Array<{ ref: ReturnType<typeof doc>; balance: ReturnType<typeof afterSale> }> = [];
         for (const [code, qty] of stockDecrements.entries()) {
           if (qty <= 0) continue;
           const stockRef = doc(db, 'stock', code);
           const stockSnap = await transaction.get(stockRef);
-          if (stockSnap.exists()) {
-            existingStockRefs.push({ ref: stockRef, qty });
-          }
+          if (!stockSnap.exists()) throw new Error('No se encontró el producto ' + code);
+          existingStockRefs.push({ ref: stockRef, balance: afterSale(stockSnap.data().stockActual, qty) });
         }
 
         // Reservar un número estrictamente incremental y único en el registro `sale_numbers`
@@ -1629,10 +1629,8 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
 
         transaction.set(newSaleRef, cleanSale);
 
-        for (const { ref: stockRef, qty } of existingStockRefs) {
-          transaction.update(stockRef, {
-            stockActual: increment(-qty)
-          });
+        for (const { ref: stockRef, balance } of existingStockRefs) {
+          transaction.update(stockRef, balance);
         }
 
         return finalizedSale;

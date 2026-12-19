@@ -133,3 +133,13 @@ test('detalle de posibles sobreventas sin exponer datos libres',()=>{
  assert.deepEqual(detail([row,row],vars,[[sku,'Código duplicado']]),[[sku,'Código duplicado']])
  assert.equal(detail([],vars,[[sku,'Solo Shopify']])[0][3],'-')
 })
+import {afterSale} from '../../store/stockSale.mjs'
+test('última unidad actualiza disponibilidad junto al saldo',()=>{
+  assert.deepEqual(afterSale(1,1),{stockActual:0,disponible:false})
+  assert.deepEqual(afterSale(728,2),{stockActual:726,disponible:true})
+  assert.deepEqual(afterSale(5,2+3),{stockActual:0,disponible:false})
+})
+test('un reintento con stock agotado o datos inválidos no deja stock negativo',()=>{
+  for(const args of [[0,1],[2,3],[undefined,1],['3',1],[2,-1],[2,0],[2,0.5]])
+    assert.throws(()=>afterSale(...args))
+})

@@ -55,8 +55,8 @@ async function sync(sku,restock){
     await api('mutation($input:ProductSetInput!){productSet(input:$input,synchronous:true){product{id} userErrors{message}}}',{input})
     return
   }
-  if(action.price) await api('mutation($p:ID!,$v:[ProductVariantsBulkInput!]!){productVariantsBulkUpdate(productId:$p,variants:$v){userErrors{message}}}',
-    {p:v.product.id,v:[{id:v.id,price:String(action.price)}]})
+  // El piloto nunca modifica el precio de una variante existente.
+  if(action.price) return console.warn(sku,'precio distinto, conciliar antes de actualizar')
   if(action.quantity!==undefined){
     const before=v.inventoryItem.inventoryLevel.quantities.find(x=>x.name==='available').quantity
     await api('mutation($i:InventorySetQuantitiesInput!,$key:String!){inventorySetQuantities(input:$i) @idempotent(key:$key){userErrors{message}}}',
