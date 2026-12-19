@@ -28,3 +28,17 @@ test('no copiar costos, datos privados, campos nuevos o anidados',()=>{
  assert.equal(publicItem({...r,stockActual:0}),null)
  assert.equal(publicItem({...r,precioSugerido:250}),null)
 })
+import {team} from './team.mjs'
+test('el módulo de ventas carga y rechaza una ejecución fuera del emulador',async()=>{
+  assert.equal(typeof team,'function')
+  await assert.rejects(team(null,null,null,{action:'registrar'}))
+})
+test('protecciones también aplican al catálogo de lectura',()=>{
+  for(const [codigo,precioSugerido,unidad] of [['MDF-1183',250000,'FARDO'],['MDF-1191',150000,'FARDO'],['MDF-466',6000,'PIEZA']]){
+    const row={tipo:'Lote',codigo,precioSugerido,unidad,stockActual:1}
+    assert.ok(publicItem(row))
+    assert.equal(publicItem({...row,precioSugerido:precioSugerido/10}),null)
+    assert.equal(publicItem({...row,disponible:false}),null)
+    assert.equal(publicItem({...row,stockActual:0,disponible:true}),null)
+  }
+})

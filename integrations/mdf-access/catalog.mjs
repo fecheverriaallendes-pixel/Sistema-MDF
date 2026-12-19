@@ -1,7 +1,8 @@
+import {confirmedPriceOK} from "../mdf-sync/rules.mjs"
 // Return null to remove an entry from the public projection. Never copy raw documents.
 export function publicItem(row){
   const {codigo,stockActual,precioSugerido,unidad}=row??{}
-  if(typeof codigo!=='string'||!/^MDF-[A-Z0-9-]+$/.test(codigo)||
+  if(!confirmedPriceOK(row??{})||row.disponible===false||typeof codigo!=='string'||!/^MDF-[A-Z0-9-]+$/.test(codigo)||
     !Number.isSafeInteger(stockActual)||stockActual<1||
     !Number.isSafeInteger(precioSugerido)||precioSugerido<1||
     (unidad!=='PIEZA'&&precioSugerido<10000)) return null

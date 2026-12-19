@@ -1,6 +1,6 @@
 import {publicItem} from './catalog.mjs'
 import {isMaster} from './identity.mjs'
-const fields=['codigo','tipo','categoria','unidad','temporada','generoSegmento','estilo','tallas','pesoKg','peso','calidad','descripcion','proveedor','precioSugerido','stockActual']
+const fields=['codigo','tipo','categoria','unidad','temporada','generoSegmento','estilo','tallas','pesoKg','peso','calidad','descripcion','proveedor','precioSugerido','stockActual','disponible']
 
 export async function catalog(db){
   const docs=await db.collection('stock').where('stockActual','>',0).select(...fields).get()

@@ -1,6 +1,5 @@
 import {createHash} from 'node:crypto'
 import {publicItem} from './catalog.mjs'
-import {held} from '../mdf-sync/rules.mjs'
 function check(ok){if(!ok)throw Error('Revisar datos o disponibilidad')}
 export async function sale(db,user,input){
  check(process.env.GCLOUD_PROJECT==='demo-mdf-access'&&process.env.FIRESTORE_EMULATOR_HOST==='127.0.0.1:8086')
@@ -9,7 +8,7 @@ export async function sale(db,user,input){
  const lines=new Map()
  for(const item of raw){
    const {codigoFardo:sku,cantidad,valorUnitario}=item
-   check(typeof sku==='string'&&/^MDF-[A-Z0-9-]{1,50}$/.test(sku)&&!held.has(sku))
+   check(typeof sku==='string'&&/^MDF-[A-Z0-9-]{1,50}$/.test(sku))
    check(Number.isSafeInteger(cantidad)&&cantidad>0&&cantidad<=10000)
    const last=lines.get(sku)
    check(!last||last.valorUnitario===valorUnitario)

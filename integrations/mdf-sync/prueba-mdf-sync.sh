@@ -17,12 +17,15 @@ import {createHmac,timingSafeEqual} from 'node:crypto'
 export const shop='gm4n2r-da.myshopify.com'
 export const location='gid://shopify/Location/91655930010'
 const confirmedPrices=new Map([['MDF-1183',250000],['MDF-1191',150000],['MDF-466',6000]])
+export function confirmedPriceOK({codigo,precioSugerido,unidad}){
+  return !confirmedPrices.has(codigo) || (precioSugerido===confirmedPrices.get(codigo) &&
+    (codigo!=='MDF-466'||unidad==='PIEZA'))
+}
 // Exclude historic cancellations even after the SKU holds are lifted.
 const cancelledOrders=new Set([19108251467930,19108751769754])
 export function plan(row,variant,restock) {
   const {codigo:sku,tipo,precioSugerido:price,stockActual:qty}=row
-  if(confirmedPrices.has(sku) && (price!==confirmedPrices.get(sku)||!variant||Number(variant.price)!==price||
-      (sku==='MDF-466' && row.unidad!=='PIEZA'))) return {block:'verificar precio confirmado'}
+  if(confirmedPrices.has(sku) && (!confirmedPriceOK(row)||!variant||Number(variant.price)!==price)) return {block:'verificar precio confirmado'}
   if(variant?.product?.status==='ARCHIVED') return {block:'ficha archivada'}
   if(!/^MDF-[A-Z0-9-]+$/.test(sku)||typeof tipo!=='string'||!tipo.trim()||
     !Number.isSafeInteger(qty)||qty<0||!Number.isSafeInteger(price)||price<1||

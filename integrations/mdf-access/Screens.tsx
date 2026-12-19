@@ -58,7 +58,7 @@ export function mountScreens(slot:HTMLElement,profile:any,call:Function){
         <strong>{label} · {action==='registrar'?'Registro de prueba':'Vista de consulta del piloto'}</strong>
         <p>{action==='registrar'?'Solo datos ficticios. Las ventas quedan pendientes de pago y se valida el precio de catálogo.':'Usa el panel de prueba para registrar cambios.'}</p>
         <div inert={action!=='registrar'}><ScopedStore.Provider value={store}>
-          <MemoryRouter key={action}><View/></MemoryRouter>
+          <React.Fragment key={action}><MemoryRouter><View/></MemoryRouter></React.Fragment>
         </ScopedStore.Provider></div>
       </section>)
     }catch{if(seq===generation)root.render(<p>No se pudo verificar el acceso.</p>)}

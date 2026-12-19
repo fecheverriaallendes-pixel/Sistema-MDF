@@ -26,13 +26,13 @@ assert.equal(products.length,1)
 assert.equal(products[0].codigo,'MDF-001')
 assert.ok(!/NO_PUBLICAR|precioCosto|71001/.test(JSON.stringify(products)))
 const url='http://127.0.0.1:8086/v1/projects/'+projectId+'/databases/(default)/documents/'
-for(const collection of ['staff','stock','sales','config']){
+for(const collection of ['staff','stock','sales','config','mdfSyncOrders','incidents','sale_numbers']){
   const read=await fetch(url+collection)
   assert.equal(read.status,403)
   const write=await fetch(url+collection+'/blocked',{method:'PATCH',headers:{'Content-Type':'application/json'},body:'{"fields":{}}'})
   assert.equal(write.status,403)
 }
-console.log('OK: bloqueados accesos directos a cuatro colecciones y filtrado de catálogo')
+console.log('OK: bloqueados accesos directos a siete colecciones y filtrado de catálogo')
 const demoRoles=[['Jefe de Bodega',['stock']],['Encargado de Despacho',['stock','despachos']],['Post-Venta',['casos']]]
 const extraKey=crypto.randomUUID()+'X8!'
 for(const [i,[role]] of demoRoles.entries())await provision(server,{name:'Prueba '+i,id:'demo'+i,role},extraKey)
