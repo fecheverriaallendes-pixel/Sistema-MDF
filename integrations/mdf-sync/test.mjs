@@ -52,3 +52,16 @@ test('pedido rechazado si hay faltantes, sin aplicar parte de la venta',async()=
  await assert.rejects(receive(db,{id:333,financial_status:'paid',line_items:[{sku,quantity:1},{sku:'MDF-003',quantity:2}]}))
  assert.equal(writes,0)
 })
+test('pedidos 1001 y 1002 no descuentan incluso si llega un evento pagado antiguo sin cancelled_at',async()=>{
+ for(const id of [19108251467930,19108751769754]){
+  await assert.rejects(receive({}, {id,financial_status:'paid',line_items:[{sku,quantity:1}]}),/revisar pedido/)
+ }
+})
+test('cambio de escala en ambos sentidos, precio inválido y disponibilidad contradictoria',()=>{
+ for(const price of ['0','250','no definido','250000000']){
+  assert.ok(plan(row,{...v,price}).block)
+ }
+ assert.ok(plan({...row,disponible:false,stockActual:1}).block)
+ assert.ok(plan({...row,disponible:true},v).block)
+ assert.deepEqual(plan({...row,stockActual:1,disponible:true}),{draft:true})
+})
