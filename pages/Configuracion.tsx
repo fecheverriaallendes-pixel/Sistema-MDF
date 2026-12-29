@@ -22,6 +22,8 @@ import {
   validatePinFormat
 } from '../utils/authSecurity';
 
+import EquiposAutorizados from '../components/EquiposAutorizados';
+
 export default function Configuracion() {
   const { 
     settings, updateSettings, playSound, syncWithCloud, pushToCloud,
@@ -556,6 +558,8 @@ export default function Configuracion() {
                   </div>
                 )}
               </div>
+
+              <EquiposAutorizados />
 
               {/* AVISO DE MIGRACIÓN DE CLAVES LEGADAS EN TEXTO PLANO */}
               {legacyPlaintextCount > 0 && (

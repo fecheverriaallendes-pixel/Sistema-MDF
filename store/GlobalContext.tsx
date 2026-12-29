@@ -5,7 +5,8 @@ import { DEFAULT_CARRIERS, suggestCarrierForSale } from '../utils/carrierUtils';
 import { resolveCommissionForSaleEntry } from '../utils/commissionUtils';
 import { FirestoreOperationType, handleOperationalFirestoreError, getSaturdayForDate } from '../utils/operationalExpensesUtils';
 import { db, storage, auth } from '../firebase';
-import { signInAnonymously } from 'firebase/auth';
+import { onAuthStateChanged, signInAnonymously } from 'firebase/auth';
+import { DEVICES, registerDevice } from '../utils/deviceRegistry';
 import { collection, doc, setDoc, deleteDoc, onSnapshot, writeBatch, getDocs, getDoc, addDoc, query, where, orderBy, increment, runTransaction } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
@@ -1002,7 +1003,8 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
 
     const initFirebase = async () => {
       try {
-        if (!auth.currentUser) {
+        // El catálogo público no necesita identificar al visitante.
+        if (!auth.currentUser && (currentUser || !isPublicCatalogRoute)) {
           await signInAnonymously(auth);
         }
       } catch (error: any) {
@@ -1423,6 +1425,17 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
   const verifyStaffPin = useCallback(async (member: StaffMember, pin: string): Promise<boolean> => {
     return verifyStaffMemberPin(member, pin);
   }, []);
+
+  // Anota en silencio qué equipos usa el personal. No condiciona el ingreso ni la sesión.
+  useEffect(() => {
+    if (!currentUser) return;
+    return onAuthStateChanged(auth, (identity) => {
+      void registerDevice(identity?.uid, currentUser, navigator.userAgent, {
+        read: async (uid) => { const s = await getDoc(doc(db, DEVICES, uid)); return s.exists() ? s.data() : null; },
+        write: (uid, record) => setDoc(doc(db, DEVICES, uid), record)
+      });
+    });
+  }, [currentUser?.nombre, currentUser?.rol]);
 
   // Revocación automática de sesiones en vivo si el Administrador Maestro cambia la contraseña,
   // desactiva la cuenta, quita el acceso al sistema o modifica el rol del colaborador.

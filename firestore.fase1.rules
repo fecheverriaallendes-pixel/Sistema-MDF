@@ -1,0 +1,35 @@
+rules_version = '2';
+// FASE 1. NO PUBLICAR SIN ENSAYO en emulador y sin comparar con las reglas publicadas hoy.
+// Mantiene el acceso actual de la aplicación y protege solo las dos listas de equipos.
+// Los accesos abiertos se cierran en la fase 3.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function grant() { return /databases/$(database)/documents/equipos_autorizados/$(request.auth.uid); }
+    function adminDevice() {
+      return signedIn() && exists(grant()) && get(grant()).data.activo == true && get(grant()).data.admin == true;
+    }
+    function text(v, n) { return v is string && v.size() <= n; }
+
+    match /equipos/{uid} {
+      allow read: if (signedIn() && request.auth.uid == uid) || adminDevice();
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['uid', 'descripcion', 'ultimoUsuario', 'ultimoRol', 'primeraVez', 'ultimaVez'])
+        && request.resource.data.uid == uid
+        && text(request.resource.data.descripcion, 80) && text(request.resource.data.ultimoUsuario, 80)
+        && text(request.resource.data.ultimoRol, 40) && text(request.resource.data.primeraVez, 30)
+        && text(request.resource.data.ultimaVez, 30);
+      allow delete: if adminDevice();
+    }
+    // El primer equipo administrador se crea a mano en la consola de Firebase.
+    match /equipos_autorizados/{uid} {
+      allow read: if (signedIn() && request.auth.uid == uid) || adminDevice();
+      allow create, update: if adminDevice() && request.auth.uid != uid && request.resource.data.admin == false;
+      allow delete: if adminDevice() && request.auth.uid != uid;
+    }
+    // Todo lo demás queda como hoy.
+    match /{coleccion}/{documento=**} {
+      allow read, write: if !(coleccion in ['equipos', 'equipos_autorizados']);
+    }
+  }
+}
