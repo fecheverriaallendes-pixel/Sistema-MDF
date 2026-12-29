@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getFirestore } from 'firebase/firestore';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from './firebase-applet-config.json';
@@ -33,6 +33,14 @@ if (typeof window !== 'undefined' && window.localStorage) {
 
 const app = initializeApp(firebaseConfig);
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+// Copia local compartida entre pestañas. Al recargar o reconectar antes de 30 minutos, Firestore
+// envía solo lo que cambió en vez de cobrar de nuevo todas las ventas. Los cambios siguen llegando
+// en vivo. Si el navegador no permite guardar datos, Firebase usa memoria, como antes.
+export const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({
+    tabManager: persistentMultipleTabManager(),
+    cacheSizeBytes: 200 * 1024 * 1024
+  })
+}, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const storage = getStorage(app);

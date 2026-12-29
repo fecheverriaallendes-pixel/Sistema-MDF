@@ -919,6 +919,10 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
 
   const [masterSecurity, setMasterSecurity] = useState<MasterSecurityConfig | null>(null);
   const isMasterAdmin = isMasterAdminUser(currentUser);
+  // La copia local puede mostrarse antes que la respuesta del servidor. Una sesión solo se revoca
+  // con datos confirmados por el servidor, nunca con la copia guardada en el equipo.
+  const [staffConfirmed, setStaffConfirmed] = useState(false);
+  const [masterConfirmed, setMasterConfirmed] = useState(false);
 
   const detectPublicCatalogRoute = () => {
     if (typeof window === 'undefined') return false;
@@ -1040,12 +1044,14 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
       if (!currentUser) {
         try {
           unsubs.push(
-            onSnapshot(collection(db, 'staff'), (snap) => {
+            onSnapshot(collection(db, 'staff'), { includeMetadataChanges: true }, (snap) => {
+              setStaffConfirmed(!snap.metadata.fromCache);
               setStaff(snap.docs.map(d => ({ ...d.data(), id: d.id } as StaffMember)));
             })
           );
           unsubs.push(
-            onSnapshot(doc(db, 'config', 'master_security'), (docSnap) => {
+            onSnapshot(doc(db, 'config', 'master_security'), { includeMetadataChanges: true }, (docSnap) => {
+              setMasterConfirmed(!docSnap.metadata.fromCache);
               if (docSnap.exists()) {
                 setMasterSecurity(docSnap.data() as MasterSecurityConfig);
               } else {
@@ -1086,12 +1092,14 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
           })
         );
         unsubs.push(
-          onSnapshot(collection(db, 'staff'), (snap) => {
+          onSnapshot(collection(db, 'staff'), { includeMetadataChanges: true }, (snap) => {
+              setStaffConfirmed(!snap.metadata.fromCache);
             setStaff(snap.docs.map(d => ({ ...d.data(), id: d.id } as StaffMember)));
           })
         );
         unsubs.push(
-          onSnapshot(doc(db, 'config', 'master_security'), (docSnap) => {
+          onSnapshot(doc(db, 'config', 'master_security'), { includeMetadataChanges: true }, (docSnap) => {
+              setMasterConfirmed(!docSnap.metadata.fromCache);
             if (docSnap.exists()) {
               setMasterSecurity(docSnap.data() as MasterSecurityConfig);
             } else {
@@ -1428,6 +1436,7 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
 
     if (isMasterAdminUser(currentUser)) {
       if (
+        masterConfirmed &&
         masterSecurity?.updatedAt &&
         currentUser.pinVersion !== undefined &&
         currentUser.pinVersion !== masterSecurity.updatedAt
@@ -1437,7 +1446,7 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
       return;
     }
 
-    if (staff.length === 0) return;
+    if (!staffConfirmed || staff.length === 0) return;
 
     const matched = currentUser.id
       ? staff.find(m => m.id === currentUser.id)
@@ -1465,7 +1474,7 @@ export const StoreProvider = ({ children }: React.PropsWithChildren<{}>) => {
       setCurrentUser(syncedUser);
       safeSessionStorage.setItem('mdf_session', JSON.stringify(syncedUser));
     }
-  }, [staff, masterSecurity, currentUser]);
+  }, [staff, masterSecurity, currentUser, staffConfirmed, masterConfirmed]);
 
   const addSale = async (saleData: Partial<Sale>) => {
     const now = new Date();
